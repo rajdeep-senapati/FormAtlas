@@ -1,69 +1,198 @@
-import Image from "next/image";
+import Link from "next/link";
+import { AppShell } from "@/components/layout/AppShell";
+import { AnatomyViewport } from "@/components/anatomy/AnatomyViewport";
+import { GlowingSlider } from "@/components/ui/GlowingSlider";
+import {
+  todaysWorkout,
+  nutritionPreview,
+  weeklyActivity,
+} from "@/data/dashboardPreview";
 
-export default function Home() {
+export default function HomePage() {
+  const completedMinutes = weeklyActivity
+    .filter((d) => d.completed)
+    .reduce((sum, d) => sum + d.minutes, 0);
+  const plannedMinutes = weeklyActivity.reduce((sum, d) => sum + d.minutes, 0);
+
   return (
-    <div className="flex flex-col flex-1 items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex flex-1 w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert h-5 w-[100px]"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the{" "}
-            <code className="rounded bg-black/[.06] px-1.5 py-0.5 font-mono text-[0.9em] dark:bg-white/[.08]">
-              page.tsx
-            </code>{" "}
-            file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
+    <AppShell>
+      <div className="space-y-6">
+        {/* Top Bento Row: Readiness Tile + Exercises Tile + Glowing Momentum Slider & Single Explorer CTA */}
+        <section
+          aria-label="Overview widgets"
+          className="grid gap-4 sm:grid-cols-2 lg:grid-cols-12"
+        >
+          {/* Pink-Peach Hero Tile */}
+          <div className="lg:col-span-4 bento-pink-peach rounded-[28px] p-5 sm:p-6 flex flex-col justify-between min-h-[170px]">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-medium text-white/90">
+                Readiness
+              </span>
+              <span className="rounded-full bg-white/25 px-2.5 py-0.5 text-[11px] font-medium text-white">
+                Alex Mercer
+              </span>
+            </div>
+            <div className="mt-2 flex items-baseline gap-2">
+              <span className="text-6xl sm:text-7xl font-extralight tracking-tighter text-white tabular-nums leading-none">
+                88
+              </span>
+              <span className="text-sm font-light text-white/85">/ 100</span>
+            </div>
+          </div>
+
+          {/* Sky-Blue Tile */}
+          <div className="lg:col-span-3 bento-sky rounded-[28px] p-5 sm:p-6 flex flex-col justify-between min-h-[170px]">
+            <span className="text-xs font-medium text-white/90">
+              Today&apos;s Exercises
+            </span>
+            <div className="text-5xl font-extralight tracking-tight text-white tabular-nums leading-none">
+              {todaysWorkout.exercises.length}
+            </div>
+            <span className="rounded-full bg-white/20 px-3 py-1 text-xs font-medium text-white w-fit">
+              {todaysWorkout.estimatedDuration}
+            </span>
+          </div>
+
+          {/* Glass Momentum Slider + Single Open Anatomy Explorer CTA */}
+          <div className="sm:col-span-2 lg:col-span-5 flex flex-col justify-between gap-4">
+            <div className="bento-obsidian rounded-[28px] p-5 flex flex-col justify-between flex-1">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-medium text-white">Weekly Momentum</span>
+                <span className="font-mono text-text-secondary tabular-nums">
+                  {completedMinutes} / {plannedMinutes} min
+                </span>
+              </div>
+              <GlowingSlider
+                value={completedMinutes}
+                max={plannedMinutes}
+                label="Weekly training minutes"
+                tone="orange"
+                className="mt-4"
+              />
+            </div>
+
+            <Link
+              href="/anatomy"
+              className="bento-cta-pill inline-flex min-h-[52px] items-center justify-between rounded-full px-6 text-sm font-semibold text-white"
             >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
-          </p>
-        </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
+              <span>Open Anatomy Explorer</span>
+              <span className="flex h-8 w-8 items-center justify-center rounded-full bg-white text-black">
+                <svg
+                  width="16"
+                  height="16"
+                  viewBox="0 0 16 16"
+                  fill="none"
+                  aria-hidden="true"
+                >
+                  <path
+                    d="M3.5 8h9m0 0L9 4.5M12.5 8L9 11.5"
+                    stroke="currentColor"
+                    strokeWidth="1.75"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+              </span>
+            </Link>
+          </div>
+        </section>
+
+        {/* Central Interactive Male/Female Translucent Anatomy */}
+        <AnatomyViewport mode="dashboard" />
+
+        {/* Bottom Bento Row: Today's Training & Daily Fuel */}
+        <section
+          aria-label="Training and nutrition"
+          className="grid gap-5 lg:grid-cols-12"
+        >
+          {/* Today's Session */}
+          <div
+            id="training"
+            className="lg:col-span-7 bento-obsidian rounded-[28px] p-5 sm:p-6 scroll-mt-24"
           >
-            <Image
-              className="dark:invert h-[14px] w-4"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={14}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
+            <div className="flex flex-wrap items-baseline justify-between gap-2 pb-4 border-b border-white/10">
+              <div>
+                <p className="text-xs font-medium text-sky-400">
+                  Today&apos;s Session
+                </p>
+                <h2 className="mt-1 text-lg sm:text-xl font-semibold tracking-tight text-white">
+                  {todaysWorkout.title}
+                </h2>
+              </div>
+              <span className="text-xs font-mono text-text-secondary tabular-nums">
+                {todaysWorkout.targetRpe}
+              </span>
+            </div>
+
+            <ul className="mt-3 divide-y divide-white/10">
+              {todaysWorkout.exercises.map((exercise) => (
+                <li
+                  key={exercise.name}
+                  className="flex items-center justify-between gap-3 py-3 text-sm hover:bg-white/[0.03] px-2 -mx-2 rounded-xl transition-colors"
+                >
+                  <span className="font-medium text-white truncate">
+                    {exercise.name}
+                  </span>
+                  <span className="font-mono text-xs text-text-secondary tabular-nums shrink-0">
+                    {exercise.sets} · {exercise.rir}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </div>
+
+          {/* Daily Fuel with Glowing Sliders */}
+          <div
+            id="nutrition"
+            className="lg:col-span-5 bento-obsidian rounded-[28px] p-5 sm:p-6 scroll-mt-24 flex flex-col justify-between"
           >
-            Documentation
-          </a>
-        </div>
-      </main>
-    </div>
+            <div>
+              <div className="flex items-baseline justify-between gap-2">
+                <div>
+                  <p className="text-xs font-medium text-pink-400">
+                    Daily Fuel
+                  </p>
+                  <h2 className="mt-1 text-3xl font-extralight tracking-tight text-white tabular-nums">
+                    {nutritionPreview.calories.current.toLocaleString()} kcal
+                  </h2>
+                </div>
+                <span className="text-xs font-mono text-text-muted tabular-nums">
+                  / {nutritionPreview.calories.target.toLocaleString()}
+                </span>
+              </div>
+
+              <div className="mt-5 space-y-4">
+                {nutritionPreview.macros.map((macro, idx) => (
+                  <div key={macro.label}>
+                    <div className="flex items-baseline justify-between text-xs mb-2">
+                      <span className="font-medium text-white">
+                        {macro.label}
+                      </span>
+                      <span className="font-mono text-text-secondary tabular-nums">
+                        {macro.current} / {macro.target}
+                        {macro.unit}
+                      </span>
+                    </div>
+                    <GlowingSlider
+                      value={macro.current}
+                      max={macro.target}
+                      label={`${macro.label} intake`}
+                      showPercentage={false}
+                      tone={
+                        idx === 0 ? "pink" : idx === 1 ? "cyan" : "violet"
+                      }
+                    />
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <p className="mt-5 text-[11px] text-text-muted">
+              Sample telemetry for visual preview.
+            </p>
+          </div>
+        </section>
+      </div>
+    </AppShell>
   );
 }
