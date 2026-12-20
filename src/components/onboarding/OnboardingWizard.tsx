@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 
 const API_BASE_URL =
@@ -124,6 +125,8 @@ interface GeneratedResult {
 }
 
 export function OnboardingWizard() {
+  const router = useRouter();
+  const submittingRef = useRef(false);
   const [step, setStep] = useState(1);
   const [displayName, setDisplayName] = useState("");
   const [anatomySex, setAnatomySex] = useState<"male" | "female">("male");
@@ -155,6 +158,7 @@ export function OnboardingWizard() {
   const [budgetInr, setBudgetInr] = useState("350");
 
   const [submitting, setSubmitting] = useState(false);
+  const [generationPhase, setGenerationPhase] = useState<"idle" | "saving" | "verifying" | "error">("idle");
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<GeneratedResult | null>(null);
 
@@ -292,6 +296,7 @@ export function OnboardingWizard() {
   };
 
   const handleGenerate = async () => {
+    if (submittingRef.current) return;
     if (!validateStep(1) || !validateStep(2) || !validateStep(3)) return;
 
     const supabase = createClient();
@@ -308,7 +313,11 @@ export function OnboardingWizard() {
       return;
     }
 
+    submittingRef.current = true;
     setSubmitting(true);
+    setGenerationPhase("saving");
+    setError(null);
+    setResult(null);
     try {
       const trimmedName = displayName.trim();
       await supabase.auth.updateUser({
@@ -395,11 +404,36 @@ export function OnboardingWizard() {
       });
       const data = await res.json();
       if (!res.ok) {
+        setGenerationPhase("error");
         setError(data.detail ?? "Unable to save onboarding and generate plans.");
         return;
       }
 
-      // Compute deterministic body-fat estimate for the completion screen
+      // Confirm both persisted plans are actually retrievable before showing "Plans Ready"
+      setGenerationPhase("verifying");
+      const verifyRes = await fetch(`${API_BASE_URL}/api/v1/plans/current`, {
+        headers: { Authorization: `Bearer ${session.access_token}` },
+      });
+      if (!verifyRes.ok) {
+        setGenerationPhase("error");
+        setError(
+          "Your plans were saved, but we could not verify them yet. Please tap Retry to check again."
+        );
+        return;
+      }
+      const verified = (await verifyRes.json()) as {
+        workout_plan?: unknown;
+        nutrition_plan?: unknown;
+      };
+      if (!verified.workout_plan || !verified.nutrition_plan) {
+        setGenerationPhase("error");
+        setError(
+          "Your workout and nutrition plans are not both available yet. Please tap Retry."
+        );
+        return;
+      }
+
+      // Compute deterministic body-fat estimate for the completion screen (non-blocking)
       let bodyFatEstimate: BodyFatEstimate | null = null;
       try {
         const bfPayload: Record<string, string | number> = {
@@ -430,16 +464,48 @@ export function OnboardingWizard() {
         // Non-blocking
       }
 
+      setGenerationPhase("idle");
       setResult({
         ...(data as GeneratedResult),
         body_fat_estimate: bodyFatEstimate,
       });
+      router.refresh();
     } catch {
+      setGenerationPhase("error");
       setError(`Network error reaching FastAPI backend at ${API_BASE_URL}.`);
     } finally {
+      submittingRef.current = false;
       setSubmitting(false);
     }
   };
+
+  if (submitting && !result) {
+    return (
+      <div
+        role="status"
+        aria-live="polite"
+        className="bento-obsidian rounded-[28px] p-6 sm:p-8 space-y-4 max-w-xl mx-auto text-center"
+      >
+        <div className="mx-auto h-10 w-10 rounded-full border-2 border-sky-400/30 border-t-sky-300 animate-spin" />
+        <div className="space-y-1.5">
+          <p className="text-[11px] font-mono uppercase tracking-wider text-sky-300">
+            {generationPhase === "verifying"
+              ? "Step 2 of 2 · Confirming Saved Plans"
+              : "Step 1 of 2 · Generating & Saving"}
+          </p>
+          <h1 className="text-xl font-semibold text-white">
+            {generationPhase === "verifying"
+              ? "Verifying your workout & nutrition plans..."
+              : "Building your personalised plans..."}
+          </h1>
+          <p className="text-xs text-text-secondary max-w-md mx-auto leading-relaxed">
+            Please keep this page open. You&apos;ll see your plans once both are
+            saved and confirmed ready.
+          </p>
+        </div>
+      </div>
+    );
+  }
 
   if (result) {
     return (
@@ -1133,9 +1199,22 @@ export function OnboardingWizard() {
       )}
 
       {error && (
-        <p className="rounded-xl border border-rose-400/35 bg-rose-500/15 px-3.5 py-2.5 text-xs text-rose-100">
-          {error}
-        </p>
+        <div
+          role="alert"
+          className="rounded-xl border border-rose-400/35 bg-rose-500/15 px-3.5 py-2.5 text-xs text-rose-100 flex flex-wrap items-center justify-between gap-2"
+        >
+          <span>{error}</span>
+          {generationPhase === "error" && (
+            <button
+              type="button"
+              disabled={submitting}
+              onClick={() => void handleGenerate()}
+              className="rounded-lg bg-rose-500/30 border border-rose-300/40 px-3 py-1 text-[11px] font-semibold text-white hover:bg-rose-500/45 cursor-pointer disabled:opacity-50"
+            >
+              Retry
+            </button>
+          )}
+        </div>
       )}
 
       <div className="flex items-center justify-between gap-3 pt-2 border-t border-white/10">
