@@ -83,6 +83,51 @@ class FakeDB:
     def table(self, name: str):
         return FakeQuery(self.store, name)
 
+    def rpc(self, fn_name: str, params: dict):
+        store = self.store
+
+        class RpcExec:
+            def execute(self_inner):
+                if fn_name != "persist_onboarding_and_plans":
+                    raise RuntimeError(f"Unknown RPC: {fn_name}")
+                import copy
+
+                snapshot = copy.deepcopy(store)
+                try:
+                    uid = params["p_user_id"]
+                    now = datetime.now(timezone.utc).isoformat()
+                    store.setdefault("profiles", []).append(
+                        {"user_id": uid, **params["p_profile"]}
+                    )
+                    store.setdefault("onboarding_responses", []).append(
+                        {"user_id": uid, **params["p_onboarding"]}
+                    )
+                    for row in store.setdefault("workout_plans", []):
+                        if row.get("user_id") == uid and row.get("status") == "active":
+                            row["status"] = "archived"
+                    for row in store.setdefault("nutrition_plans", []):
+                        if row.get("user_id") == uid and row.get("status") == "active":
+                            row["status"] = "archived"
+                    wp_id = f"wp-{len(store['workout_plans']) + 1}"
+                    store["workout_plans"].append(
+                        {"id": wp_id, "user_id": uid, "status": "active", "created_at": now, **params["p_workout_plan"]}
+                    )
+                    for ex in params["p_workout_exercises"]:
+                        store.setdefault("workout_plan_exercises", []).append(
+                            {"plan_id": wp_id, "user_id": uid, **ex}
+                        )
+                    np_id = f"np-{len(store['nutrition_plans']) + 1}"
+                    store["nutrition_plans"].append(
+                        {"id": np_id, "user_id": uid, "status": "active", "created_at": now, **params["p_nutrition_plan"]}
+                    )
+                    return type("Res", (), {"data": {"workout_plan_id": wp_id, "nutrition_plan_id": np_id}})()
+                except Exception:
+                    store.clear()
+                    store.update(snapshot)
+                    raise
+
+        return RpcExec()
+
 
 def make_token(user_id: str) -> str:
     return jwt.encode(

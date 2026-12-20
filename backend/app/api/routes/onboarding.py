@@ -197,105 +197,77 @@ def _run_and_persist_plans(
     w_plan = workout_result["plan"]
     n_plan = nutrition_result["plan"]
 
-    # Snapshot previously active plan IDs WITHOUT archiving yet so a failure
-    # mid-insert never leaves the user without an active plan.
-    old_wp_res = (
-        db.table("workout_plans")
-        .select("id")
-        .eq("user_id", user_id)
-        .eq("status", "active")
-        .execute()
-    )
-    old_np_res = (
-        db.table("nutrition_plans")
-        .select("id")
-        .eq("user_id", user_id)
-        .eq("status", "active")
-        .execute()
-    )
-    old_wp_ids = [row["id"] for row in (old_wp_res.data or []) if row.get("id")]
-    old_np_ids = [row["id"] for row in (old_np_res.data or []) if row.get("id")]
+    profile_payload = {
+        "age": body.age,
+        "height_cm": body.height_cm,
+        "country_code": body.country_code,
+        "region": body.region,
+    }
 
-    new_wp_id: str | None = None
-    new_np_id: str | None = None
+    onboarding_payload = body.model_dump(exclude={"training_notes", "nutrition_notes"})
+    merged_details = dict(body.equipment_details or {})
+    if body.training_notes and body.training_notes.strip():
+        merged_details["training_notes"] = body.training_notes.strip()
+    if body.nutrition_notes and body.nutrition_notes.strip():
+        merged_details["nutrition_notes"] = body.nutrition_notes.strip()
+    if parsed.applied_summary:
+        merged_details["applied_constraints"] = parsed.applied_summary
+    onboarding_payload["equipment_details"] = merged_details
+    onboarding_payload["dietary_restrictions"] = merged_restrictions
 
-    try:
-        wp_res = db.table("workout_plans").insert(
-            {
-                "user_id": user_id,
-                "name": w_plan["name"],
-                "goal": w_plan["goal"],
-                "split": w_plan["split"],
-                "weekly_frequency": w_plan["weekly_frequency"],
-                "session_duration_min": w_plan["session_duration_min"],
-                "status": "active",
-                "schedule": w_plan["schedule"],
-            }
-        ).execute()
-        if not wp_res.data or not wp_res.data[0].get("id"):
-            raise RuntimeError("Workout plan insert did not return an ID.")
-        new_wp_id = wp_res.data[0]["id"]
+    workout_plan_payload = {
+        "name": w_plan["name"],
+        "goal": w_plan["goal"],
+        "split": w_plan["split"],
+        "weekly_frequency": w_plan["weekly_frequency"],
+        "session_duration_min": w_plan["session_duration_min"],
+        "schedule": w_plan["schedule"],
+    }
 
-        for ex in w_plan["exercises"]:
-            db.table("workout_plan_exercises").insert(
-                {
-                    "plan_id": new_wp_id,
-                    "user_id": user_id,
-                    "day_label": ex["day_label"],
-                    "workout_name": ex["workout_name"],
-                    "exercise_id": ex["exercise_id"],
-                    "exercise_order": ex["exercise_order"],
-                    "sets": ex["sets"],
-                    "rep_range": ex["rep_range"],
-                    "rest_seconds": ex["rest_seconds"],
-                    "selection_reason": ex["selection_reason"],
-                }
-            ).execute()
+    workout_exercises_payload = [
+        {
+            "day_label": ex["day_label"],
+            "workout_name": ex["workout_name"],
+            "exercise_id": ex["exercise_id"],
+            "exercise_order": ex["exercise_order"],
+            "sets": ex["sets"],
+            "rep_range": ex["rep_range"],
+            "rest_seconds": ex["rest_seconds"],
+            "selection_reason": ex["selection_reason"],
+        }
+        for ex in w_plan["exercises"]
+    ]
 
-        np_res = db.table("nutrition_plans").insert(
-            {
-                "user_id": user_id,
-                "plan_name": n_plan["plan_name"],
-                "daily_calorie_target": n_plan["daily_calorie_target"],
-                "daily_protein_target": n_plan["daily_protein_target"],
-                "daily_budget_inr": n_plan["daily_budget_inr"],
-                "daily_estimated_cost_inr": n_plan["daily_estimated_cost_inr"],
-                "weekly_estimated_cost_inr": n_plan["weekly_estimated_cost_inr"],
-                "is_within_budget": n_plan["is_within_budget"],
-                "solver_used": n_plan["solver_used"],
-                "dietary_preference": n_plan["dietary_preference"],
-                "restrictions": n_plan["restrictions"],
-                "status": "active",
-                "meals": n_plan["meals"],
-            }
-        ).execute()
-        if not np_res.data or not np_res.data[0].get("id"):
-            raise RuntimeError("Nutrition plan insert did not return an ID.")
-        new_np_id = np_res.data[0]["id"]
-    except Exception:
-        # Best-effort rollback of any newly inserted partial rows so previous
-        # active plans remain intact and untouched.
-        if new_wp_id:
-            try:
-                db.table("workout_plan_exercises").delete().eq("plan_id", new_wp_id).eq("user_id", user_id).execute()
-            except Exception:
-                pass
-            try:
-                db.table("workout_plans").delete().eq("id", new_wp_id).eq("user_id", user_id).execute()
-            except Exception:
-                pass
-        if new_np_id:
-            try:
-                db.table("nutrition_plans").delete().eq("id", new_np_id).eq("user_id", user_id).execute()
-            except Exception:
-                pass
-        raise
+    nutrition_plan_payload = {
+        "plan_name": n_plan["plan_name"],
+        "daily_calorie_target": n_plan["daily_calorie_target"],
+        "daily_protein_target": n_plan["daily_protein_target"],
+        "daily_budget_inr": n_plan["daily_budget_inr"],
+        "daily_estimated_cost_inr": n_plan["daily_estimated_cost_inr"],
+        "weekly_estimated_cost_inr": n_plan["weekly_estimated_cost_inr"],
+        "is_within_budget": n_plan["is_within_budget"],
+        "solver_used": n_plan["solver_used"],
+        "dietary_preference": n_plan["dietary_preference"],
+        "restrictions": n_plan["restrictions"],
+        "meals": n_plan["meals"],
+    }
 
-    # Archive previous active plans ONLY after all replacement inserts succeeded.
-    for old_id in old_wp_ids:
-        db.table("workout_plans").update({"status": "archived"}).eq("id", old_id).eq("user_id", user_id).execute()
-    for old_id in old_np_ids:
-        db.table("nutrition_plans").update({"status": "archived"}).eq("id", old_id).eq("user_id", user_id).execute()
+    # Single atomic PostgreSQL transaction via service_role-only RPC.
+    # If any step fails, Postgres rolls back everything and preserves existing active plans.
+    rpc_res = db.rpc(
+        "persist_onboarding_and_plans",
+        {
+            "p_user_id": user_id,
+            "p_profile": profile_payload,
+            "p_onboarding": onboarding_payload,
+            "p_workout_plan": workout_plan_payload,
+            "p_workout_exercises": workout_exercises_payload,
+            "p_nutrition_plan": nutrition_plan_payload,
+        },
+    ).execute()
+
+    if not rpc_res.data:
+        raise RuntimeError("Atomic onboarding persistence RPC returned no confirmation.")
 
     return {
         "workout_plan": w_plan,
@@ -335,40 +307,8 @@ async def complete_onboarding(
                 detail="Onboarding is already completed. Regenerating your personalised workout and nutrition plans requires FormAtlas Pro.",
             )
 
-    # Upsert profile & onboarding answers (initial generation is allowed on Free tier)
     try:
-        db.table("profiles").upsert(
-            {
-                "user_id": user.user_id,
-                "age": body.age,
-                "height_cm": body.height_cm,
-                "country_code": body.country_code,
-                "region": body.region,
-            }
-        ).execute()
-        onboarding_payload = body.model_dump(exclude={"training_notes", "nutrition_notes"})
-        merged_details = dict(body.equipment_details or {})
-        if body.training_notes and body.training_notes.strip():
-            merged_details["training_notes"] = body.training_notes.strip()
-        if body.nutrition_notes and body.nutrition_notes.strip():
-            merged_details["nutrition_notes"] = body.nutrition_notes.strip()
-
-        # Run deterministic engines (and hybrid NLP parser) before persisting
         result = _run_and_persist_plans(db, user.user_id, body)
-        if result.get("parsed_constraints", {}).get("applied_summary"):
-            merged_details["applied_constraints"] = result["parsed_constraints"]["applied_summary"]
-        onboarding_payload["equipment_details"] = merged_details
-        onboarding_payload["dietary_restrictions"] = sorted(
-            set(r.lower().strip() for r in body.dietary_restrictions if r.strip())
-            | set(result.get("parsed_constraints", {}).get("dietary_restrictions", []))
-        )
-
-        db.table("onboarding_responses").upsert(
-            {
-                "user_id": user.user_id,
-                **onboarding_payload,
-            }
-        ).execute()
     except ValueError as exc:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -401,7 +341,19 @@ async def regenerate_plans(
             detail="Regenerating permanent workout and nutrition plans requires an active Pro subscription.",
         )
 
-    result = _run_and_persist_plans(db, user.user_id, body)
+    try:
+        result = _run_and_persist_plans(db, user.user_id, body)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(exc),
+        ) from exc
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Failed to regenerate plans atomically: {exc}",
+        ) from exc
+
     log_audit_event(
         db,
         user.user_id,

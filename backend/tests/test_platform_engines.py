@@ -84,11 +84,63 @@ class FakeQuery:
 
 
 class FakeDB:
-    def __init__(self):
+    def __init__(self, fail_stage: str | None = None):
         self.store: dict[str, list[dict]] = {}
+        self.fail_stage = fail_stage
 
     def table(self, name: str):
         return FakeQuery(self.store, name)
+
+    def rpc(self, fn_name: str, params: dict):
+        db_self = self
+
+        class RpcExec:
+            def execute(self_inner):
+                if fn_name != "persist_onboarding_and_plans":
+                    raise RuntimeError(f"Unknown RPC: {fn_name}")
+                import copy
+
+                snapshot = copy.deepcopy(db_self.store)
+                try:
+                    uid = params["p_user_id"]
+                    now = datetime.now(timezone.utc).isoformat()
+                    db_self.store.setdefault("profiles", []).append(
+                        {"user_id": uid, **params["p_profile"]}
+                    )
+                    if db_self.fail_stage == "onboarding":
+                        raise RuntimeError("Simulated onboarding persistence failure")
+                    db_self.store.setdefault("onboarding_responses", []).append(
+                        {"user_id": uid, **params["p_onboarding"]}
+                    )
+                    for row in db_self.store.setdefault("workout_plans", []):
+                        if row.get("user_id") == uid and row.get("status") == "active":
+                            row["status"] = "archived"
+                    for row in db_self.store.setdefault("nutrition_plans", []):
+                        if row.get("user_id") == uid and row.get("status") == "active":
+                            row["status"] = "archived"
+                    wp_id = f"wp-{len(db_self.store['workout_plans']) + 1}"
+                    db_self.store["workout_plans"].append(
+                        {"id": wp_id, "user_id": uid, "status": "active", "created_at": now, **params["p_workout_plan"]}
+                    )
+                    if db_self.fail_stage == "workout_exercises":
+                        raise RuntimeError("Simulated workout exercise insert failure")
+                    for ex in params["p_workout_exercises"]:
+                        db_self.store.setdefault("workout_plan_exercises", []).append(
+                            {"plan_id": wp_id, "user_id": uid, **ex}
+                        )
+                    if db_self.fail_stage == "nutrition_plan":
+                        raise RuntimeError("Simulated nutrition plan insert failure")
+                    np_id = f"np-{len(db_self.store['nutrition_plans']) + 1}"
+                    db_self.store["nutrition_plans"].append(
+                        {"id": np_id, "user_id": uid, "status": "active", "created_at": now, **params["p_nutrition_plan"]}
+                    )
+                    return type("Res", (), {"data": {"workout_plan_id": wp_id, "nutrition_plan_id": np_id}})()
+                except Exception:
+                    db_self.store.clear()
+                    db_self.store.update(snapshot)
+                    raise
+
+        return RpcExec()
 
 
 def make_token(user_id: str) -> str:
@@ -238,25 +290,12 @@ def test_entitlements_and_admin_rbac_separation(monkeypatch):
         app.dependency_overrides.clear()
 
 
-def test_onboarding_persistence_failure_preserves_existing_active_plans(monkeypatch):
+@pytest.mark.parametrize("fail_stage", ["workout_exercises", "nutrition_plan", "onboarding"])
+def test_onboarding_persistence_failure_preserves_existing_active_plans(monkeypatch, fail_stage):
     monkeypatch.setattr(settings, "supabase_url", "")
     monkeypatch.setattr(settings, "supabase_jwt_secret", TEST_JWT_SECRET)
 
-    class FailingNutritionDB(FakeDB):
-        def table(self, name: str):
-            query = super().table(name)
-            if name == "nutrition_plans":
-                orig_execute = query.execute
-
-                def failing_execute():
-                    if query.insert_payload is not None:
-                        raise RuntimeError("Simulated nutrition insert failure")
-                    return orig_execute()
-
-                query.execute = failing_execute
-            return query
-
-    fake_db = FailingNutritionDB()
+    fake_db = FakeDB(fail_stage=fail_stage)
     fake_db.store["entitlements"] = [
         {
             "id": "ent-pro",
@@ -266,6 +305,9 @@ def test_onboarding_persistence_failure_preserves_existing_active_plans(monkeypa
             "expires_at": None,
             "revoked_at": None,
         }
+    ]
+    fake_db.store["onboarding_responses"] = [
+        {"user_id": "regen-user", "fitness_goal": "strength", "daily_budget_inr": 350}
     ]
     fake_db.store["workout_plans"] = [
         {"id": "old-wp-1", "user_id": "regen-user", "status": "active", "name": "Old Workout"}
@@ -285,12 +327,13 @@ def test_onboarding_persistence_failure_preserves_existing_active_plans(monkeypa
             )
             assert res.status_code == 500
 
-        # Old active plans MUST remain active and untouched
+        # Old active plans and onboarding data MUST remain completely intact
         active_wps = [w for w in fake_db.store["workout_plans"] if w["status"] == "active"]
         active_nps = [n for n in fake_db.store["nutrition_plans"] if n["status"] == "active"]
         assert len(active_wps) == 1 and active_wps[0]["id"] == "old-wp-1"
         assert len(active_nps) == 1 and active_nps[0]["id"] == "old-np-1"
-        # Rolled-back partial workout exercises must be cleaned up
+        assert len(fake_db.store["onboarding_responses"]) == 1
+        assert fake_db.store["onboarding_responses"][0]["fitness_goal"] == "strength"
         assert len(fake_db.store.get("workout_plan_exercises", [])) == 0
     finally:
         app.dependency_overrides.clear()
