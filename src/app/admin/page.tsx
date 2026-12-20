@@ -2,8 +2,9 @@ import type { Metadata } from "next";
 import { AdminConsole } from "@/components/admin/AdminConsole";
 
 export const metadata: Metadata = {
-  title: "Admin Console — FormAtlas",
+  title: "Admin Console",
   description: "Private role-protected administration console.",
+  robots: { index: false, follow: false },
 };
 
 export default function AdminPage() {

@@ -3,8 +3,9 @@ import type { Metadata } from "next";
 import { FormAtlasLogo } from "@/components/ui/FormAtlasLogo";
 
 export const metadata: Metadata = {
-  title: "Terms of Service — FormAtlas",
+  title: "Terms of Service",
   description: "Terms governing use of the FormAtlas platform.",
+  alternates: { canonical: "/terms" },
 };
 
 export default function TermsPage() {

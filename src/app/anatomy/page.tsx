@@ -1,6 +1,13 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { AppShell } from "@/components/layout/AppShell";
 import { PersonalizedAnatomy } from "@/components/anatomy/PersonalizedAnatomy";
+
+export const metadata: Metadata = {
+  title: "3D Anatomy",
+  description: "Interactive personalised 3D muscular anatomy explorer.",
+  robots: { index: false, follow: false },
+};
 
 export default function AnatomyExplorerPage() {
   return (

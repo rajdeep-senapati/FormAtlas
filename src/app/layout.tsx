@@ -12,40 +12,47 @@ const geistMono = Geist_Mono({
   subsets: ["latin"],
 });
 
+const SITE_URL =
+  process.env.NEXT_PUBLIC_SITE_URL ?? "https://getformatlas.vercel.app";
+
 export const metadata: Metadata = {
+  metadataBase: new URL(SITE_URL),
   title: {
-    default: "FormAtlas — Scientific AI Workout & Budget Diet Recommender",
+    default: "FormAtlas — Science-Backed Workout & Budget Diet Planner",
     template: "%s | FormAtlas",
   },
   description:
-    "FormAtlas by Rajdeep Senapati is the best scientific-based AI fitness app offering personalised workout plans, ₹ INR budget-optimised nutrition, gender-personalised 3D anatomy, and a read-only AI Fitness Coach.",
+    "FormAtlas offers personalised workout plans built around your real equipment, ₹ INR budget-optimised nutrition plans, interactive 3D muscular anatomy, and a read-only AI Fitness Coach.",
   keywords: [
     "FormAtlas",
-    "Rajdeep Senapati",
-    "AI fitness app",
-    "science-based workout recommender",
+    "workout planner",
     "budget diet planner India",
     "personalised workout plan",
-    "OR-Tools nutrition optimiser",
+    "science-backed training",
     "3D anatomy fitness app",
     "AI fitness coach",
-    "bodybuilding diet app India",
+    "INR meal planner",
   ],
-  authors: [{ name: "Rajdeep Senapati" }],
+  authors: [{ name: "Rajdeep Senapati", url: "https://rajdeep-senapati.vercel.app" }],
   creator: "Rajdeep Senapati",
   publisher: "FormAtlas",
+  alternates: {
+    canonical: "/",
+  },
   openGraph: {
-    title: "FormAtlas — Scientific AI Workout & Diet Recommender",
+    title: "FormAtlas — Science-Backed Workout & Budget Diet Planner",
     description:
-      "Built by Rajdeep Senapati. Personalised workouts, ₹ INR budget meal plans, 3D anatomy, and a read-only AI Fitness Coach.",
+      "Personalised workouts, ₹ INR budget-optimised meal plans, interactive 3D anatomy, and a read-only AI Fitness Coach.",
+    url: SITE_URL,
     type: "website",
+    locale: "en_IN",
     siteName: "FormAtlas",
   },
   twitter: {
     card: "summary_large_image",
-    title: "FormAtlas — Scientific AI Workout & Diet Recommender",
+    title: "FormAtlas — Science-Backed Workout & Budget Diet Planner",
     description:
-      "Built by Rajdeep Senapati. No gym? No equipment? No problem. There's always a way to get stronger.",
+      "Personalised workouts, ₹ INR budget meal plans, interactive 3D anatomy, and a read-only AI Fitness Coach.",
   },
   robots: {
     index: true,

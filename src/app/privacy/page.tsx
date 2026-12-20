@@ -3,8 +3,9 @@ import type { Metadata } from "next";
 import { FormAtlasLogo } from "@/components/ui/FormAtlasLogo";
 
 export const metadata: Metadata = {
-  title: "Privacy Policy — FormAtlas",
+  title: "Privacy Policy",
   description: "How FormAtlas protects your account, fitness data, and private progress photos.",
+  alternates: { canonical: "/privacy" },
 };
 
 export default function PrivacyPage() {

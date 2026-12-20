@@ -56,21 +56,27 @@ const STEPS = [
 ];
 
 export default function LandingPage() {
+  const siteUrl =
+    process.env.NEXT_PUBLIC_SITE_URL ?? "https://getformatlas.vercel.app";
+
   const jsonLd = {
     "@context": "https://schema.org",
     "@type": "SoftwareApplication",
     name: "FormAtlas",
+    url: siteUrl,
     applicationCategory: "HealthApplication",
     operatingSystem: "Web",
     description:
-      "FormAtlas is the best scientific-based AI workout and diet recommender featuring deterministic training splits, budget-optimised INR meal plans, personalised 3D anatomy, and a read-only AI Fitness Coach.",
+      "FormAtlas provides personalised workout plans built around confirmed equipment, budget-optimised INR meal plans, interactive 3D muscular anatomy, and a read-only AI Fitness Coach.",
     author: {
       "@type": "Person",
       name: "Rajdeep Senapati",
+      url: "https://rajdeep-senapati.vercel.app",
     },
     creator: {
       "@type": "Person",
       name: "Rajdeep Senapati",
+      url: "https://rajdeep-senapati.vercel.app",
     },
     offers: [
       { "@type": "Offer", price: "0", priceCurrency: "INR", name: "Free" },

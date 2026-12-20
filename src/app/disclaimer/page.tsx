@@ -3,8 +3,9 @@ import type { Metadata } from "next";
 import { FormAtlasLogo } from "@/components/ui/FormAtlasLogo";
 
 export const metadata: Metadata = {
-  title: "Health & Scientific Disclaimer — FormAtlas",
+  title: "Health & Scientific Disclaimer",
   description: "Important health, nutrition estimate, and scientific guidance disclaimers.",
+  alternates: { canonical: "/disclaimer" },
 };
 
 export default function DisclaimerPage() {

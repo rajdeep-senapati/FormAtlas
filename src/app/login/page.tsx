@@ -3,8 +3,9 @@ import type { Metadata } from "next";
 import { AuthCard } from "@/components/auth/AuthCard";
 
 export const metadata: Metadata = {
-  title: "Sign In — FormAtlas",
+  title: "Sign In",
   description: "Sign in to your FormAtlas account.",
+  robots: { index: false, follow: false },
 };
 
 export default function LoginPage() {

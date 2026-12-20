@@ -1,0 +1,30 @@
+<svg width="40" height="40" viewBox="0 0 40 40" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="fa-bg" x1="0" y1="0" x2="40" y2="40" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#141826" />
+      <stop offset="52%" stop-color="#0b0e18" />
+      <stop offset="100%" stop-color="#181226" />
+    </linearGradient>
+    <linearGradient id="fa-stroke" x1="8" y1="32" x2="32" y2="8" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38bdf8" />
+      <stop offset="48%" stop-color="#a78bfa" />
+      <stop offset="100%" stop-color="#fb7185" />
+    </linearGradient>
+    <linearGradient id="fa-rim" x1="4" y1="2" x2="36" y2="38" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="rgba(255,255,255,0.62)" />
+      <stop offset="45%" stop-color="rgba(255,255,255,0.14)" />
+      <stop offset="100%" stop-color="rgba(255,255,255,0.34)" />
+    </linearGradient>
+    <linearGradient id="fa-bar" x1="12" y1="23" x2="28" y2="23" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38bdf8" />
+      <stop offset="100%" stop-color="#fb923c" />
+    </linearGradient>
+  </defs>
+  <rect x="1" y="1" width="38" height="38" rx="11" fill="url(#fa-bg)" stroke="url(#fa-rim)" stroke-width="1.25" />
+  <circle cx="20" cy="19" r="10" fill="#8b5cf6" fill-opacity="0.16" />
+  <path d="M11.5 29.5L20 10L28.5 29.5" stroke="url(#fa-stroke)" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" />
+  <path d="M14.2 22.8H25.8" stroke="url(#fa-bar)" stroke-width="2.4" stroke-linecap="round" />
+  <circle cx="20" cy="10" r="2" fill="#ffffff" />
+  <circle cx="14.2" cy="22.8" r="1.4" fill="#38bdf8" />
+  <circle cx="25.8" cy="22.8" r="1.4" fill="#fb923c" />
+</svg>

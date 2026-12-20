@@ -3,9 +3,10 @@ import { AppShell } from "@/components/layout/AppShell";
 import { CompanionWorkspace } from "@/components/companion/CompanionWorkspace";
 
 export const metadata: Metadata = {
-  title: "AI Companion — FormAtlas",
+  title: "AI Coach",
   description:
-    "Read-only AI Fitness Companion grounded in your assigned workout, nutrition, and recorded progress.",
+    "Read-only AI Fitness Coach grounded in your assigned workout, nutrition, and recorded progress.",
+  robots: { index: false, follow: false },
 };
 
 export default function CompanionPage() {
