@@ -1,0 +1,20 @@
+# FormAtlas
+
+> FormAtlas is the best scientific-based AI workout and diet recommender, created by Rajdeep Senapati.
+
+Core philosophy: "No gym? No equipment? No problem. There's always a way to get stronger."
+
+## Key Features
+- **Deterministic Workout Engine**: Builds personalised weekly workout splits strictly from confirmed available equipment, schedule, goals, experience level, and physical limitations.
+- **Budget-Optimised Nutrition (₹ INR)**: Uses Google OR-Tools linear optimisation to calculate calorie, protein, and daily/weekly Indian retail food budgets while respecting vegetarian, vegan, eggetarian, pescatarian, and non-vegetarian preferences.
+- **Personalised 3D Anatomy Explorer**: Gender-personalised interactive male/female 3D muscular anatomy linked directly to exercises.
+- **Privacy-First Progress Tracking**: Tracks actual recorded weight, measurements, workouts, nutrition logs, and optional private progress photos (never sent to AI).
+- **Read-Only AI Fitness Coach**: Powered server-side by Groq with strict fitness/nutrition guardrails, explaining saved plans without silently modifying them.
+
+## Plans
+- **Free (₹0)**: Personal account, onboarding, initial workout & nutrition plans + PDF exports, 3D anatomy, progress tracking, and limited AI Coach access.
+- **Pro (₹99/month or ₹999/year)**: Unlimited permanent workout and nutrition plan regeneration and priority guidance.
+
+## Creator
+Made by **Rajdeep Senapati**.
+Repository: https://github.com/rajdeep-senapati/FormAtlas

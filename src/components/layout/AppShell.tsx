@@ -1,5 +1,8 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
+import { AccountMenu } from "@/components/auth/AccountMenu";
+import { FormAtlasLogo } from "@/components/ui/FormAtlasLogo";
+import { MobileBottomNav } from "@/components/layout/MobileBottomNav";
 
 interface NavItem {
   label: string;
@@ -8,18 +11,18 @@ interface NavItem {
 }
 
 const navItems: NavItem[] = [
-  { label: "Overview", shortLabel: "Home", href: "/" },
+  { label: "Overview", shortLabel: "Home", href: "/dashboard" },
   { label: "Anatomy", shortLabel: "Body", href: "/anatomy" },
-  { label: "Training", shortLabel: "Train", href: "/#training" },
-  { label: "Nutrition", shortLabel: "Fuel", href: "/#nutrition" },
+  { label: "Training", shortLabel: "Train", href: "/training" },
+  { label: "Nutrition", shortLabel: "Fuel", href: "/nutrition" },
+  { label: "Progress", shortLabel: "Track", href: "/progress" },
+  { label: "Companion", shortLabel: "Coach", href: "/companion" },
 ];
 
 function BrandMark() {
   return (
     <Link href="/" className="flex items-center gap-2.5">
-      <div className="flex h-8 w-8 items-center justify-center rounded-xl bento-pink-peach">
-        <span className="text-xs font-bold text-white tracking-tight">FA</span>
-      </div>
+      <FormAtlasLogo size={32} />
       <span className="text-sm font-semibold tracking-tight text-white">
         FormAtlas
       </span>
@@ -29,7 +32,7 @@ function BrandMark() {
 
 export function AppShell({ children }: { children: ReactNode }) {
   return (
-    <div className="min-h-screen bg-canvas text-text-primary flex overflow-x-hidden">
+    <div className="min-h-screen text-text-primary flex overflow-x-hidden">
       {/* Floating Obsidian Glass Sidebar (Desktop) */}
       <aside
         aria-label="Primary navigation"
@@ -52,33 +55,26 @@ export function AppShell({ children }: { children: ReactNode }) {
         </nav>
 
         <div className="p-3.5 border-t border-white/10">
-          <div className="flex items-center gap-2.5 rounded-2xl bg-white/5 border border-white/10 p-2.5">
-            <div className="flex h-8 w-8 items-center justify-center rounded-full bento-sky text-xs font-semibold text-white">
-              AM
-            </div>
-            <div className="min-w-0">
-              <p className="text-xs font-medium text-white truncate">
-                Alex Mercer
-              </p>
-              <p className="text-[11px] text-text-muted truncate">
-                Sample Profile
-              </p>
-            </div>
-          </div>
+          <AccountMenu />
         </div>
       </aside>
 
       {/* Main Column */}
       <div className="flex-1 flex flex-col lg:pl-64 min-w-0">
         {/* Mobile Header */}
-        <header className="lg:hidden sticky top-0 z-20 flex h-14 items-center justify-between border-b border-white/10 bg-black/80 backdrop-blur-xl px-4">
+        <header className="lg:hidden sticky top-0 z-20 flex h-14 items-center justify-between border-b border-white/12 bg-[#080c1c]/55 backdrop-blur-xl px-4">
           <BrandMark />
-          <div
-            aria-label="Athlete profile"
-            className="flex h-8 w-8 items-center justify-center rounded-full bento-sky text-xs font-semibold text-white"
+          <Link
+            href="/account"
+            aria-label="Account"
+            className="flex h-8 w-8 items-center justify-center rounded-full glass-optical-pill text-xs font-semibold text-white"
           >
-            AM
-          </div>
+            <span className="sr-only">Account</span>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <circle cx="12" cy="8" r="4" />
+              <path d="M4 20c0-4 3.6-6 8-6s8 2 8 6" />
+            </svg>
+          </Link>
         </header>
 
         {/* Main Content */}
@@ -87,24 +83,8 @@ export function AppShell({ children }: { children: ReactNode }) {
         </main>
       </div>
 
-      {/* Floating Glass Bottom Navigation (Mobile & Tablet) */}
-      <nav
-        aria-label="Mobile navigation"
-        className="lg:hidden fixed bottom-3 left-3 right-3 z-40 rounded-full bento-glass-nav px-2 py-1.5"
-      >
-        <ul className="grid grid-cols-4 gap-1">
-          {navItems.map((item) => (
-            <li key={item.href}>
-              <Link
-                href={item.href}
-                className="flex min-h-[44px] items-center justify-center rounded-full px-2 text-xs font-medium text-text-secondary hover:text-white hover:bg-white/5 transition-colors"
-              >
-                {item.shortLabel}
-              </Link>
-            </li>
-          ))}
-        </ul>
-      </nav>
+      {/* Floating Liquid Glass Bottom Navigation (Mobile & Tablet) */}
+      <MobileBottomNav items={navItems} />
     </div>
   );
 }

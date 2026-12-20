@@ -9,6 +9,8 @@
     "lint": "eslint"
   },
   "dependencies": {
+    "@supabase/ssr": "^0.12.7",
+    "@supabase/supabase-js": "^2.120.1",
     "@types/three": "^0.187.0",
     "next": "16.5.3",
     "open-anatomy-3d": "^0.1.0",

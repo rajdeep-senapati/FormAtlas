@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ANATOMY_ATTRIBUTION,
   muscleGroups,
@@ -14,6 +14,7 @@ import {
 
 interface AnatomyViewportProps {
   mode?: "dashboard" | "explorer";
+  lockedSex?: AnatomySex;
 }
 
 type SideFilter = "all" | "front" | "back";
@@ -32,8 +33,12 @@ const cameraPresets: {
   { key: "back", label: "Back", azimuthDeg: 180, elevationDeg: 8 },
 ];
 
-export function AnatomyViewport({ mode = "dashboard" }: AnatomyViewportProps) {
-  const [sex, setSex] = useState<AnatomySex>("male");
+export function AnatomyViewport({
+  mode = "dashboard",
+  lockedSex,
+}: AnatomyViewportProps) {
+  const [selectedSex, setSelectedSex] = useState<AnatomySex>(lockedSex ?? "male");
+  const sex: AnatomySex = lockedSex ?? selectedSex;
   const [activePreset, setActivePreset] = useState<PresetKey>("front");
   const [sideFilter, setSideFilter] = useState<SideFilter>("all");
   const [zoomPct, setZoomPct] = useState<number>(100);
@@ -43,6 +48,23 @@ export function AnatomyViewport({ mode = "dashboard" }: AnatomyViewportProps) {
   const [autoFocus, setAutoFocus] = useState<boolean>(true);
   const [cameraCommand, setCameraCommand] = useState<CameraCommand | null>(null);
   const nonceRef = useRef<number>(1);
+
+  useEffect(() => {
+    const param = new URLSearchParams(window.location.search).get("muscle");
+    if (!param) return;
+    const match = muscleGroups.find((m) => m.id === param);
+    if (!match) return;
+    queueMicrotask(() => {
+      setSelectedMuscleId(match.id);
+      setActivePreset(match.primarySide === "back" ? "back" : "front");
+      nonceRef.current += 1;
+      setCameraCommand({
+        type: "focusMuscle",
+        muscleId: match.id,
+        nonce: nonceRef.current,
+      });
+    });
+  }, []);
 
   const nextNonce = () => {
     nonceRef.current += 1;
@@ -122,35 +144,41 @@ export function AnatomyViewport({ mode = "dashboard" }: AnatomyViewportProps) {
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
-          {/* Male / Female Smooth Sliding Control */}
-          <div
-            role="group"
-            aria-label="Anatomical sex"
-            className="relative grid grid-cols-2 rounded-2xl bg-white/[0.05] border border-white/12 p-1"
-          >
-            <span
-              aria-hidden="true"
-              className="pointer-events-none absolute top-1 bottom-1 left-1 w-[calc(50%-4px)] rounded-xl bento-magenta transition-transform duration-200 ease-out"
-              style={{
-                transform: sex === "female" ? "translateX(100%)" : "translateX(0%)",
-              }}
-            />
-            {(["male", "female"] as const).map((option) => (
-              <button
-                key={option}
-                type="button"
-                onClick={() => setSex(option)}
-                aria-pressed={sex === option}
-                className={`relative z-10 min-h-[36px] min-w-[72px] rounded-xl px-3.5 text-xs font-medium capitalize transition-colors duration-150 cursor-pointer ${
-                  sex === option
-                    ? "text-white"
-                    : "text-text-secondary hover:text-white"
-                }`}
-              >
-                {option}
-              </button>
-            ))}
-          </div>
+          {/* Male / Female Control (hidden when locked to user's profile) */}
+          {lockedSex ? (
+            <span className="glass-optical-pill inline-flex min-h-[36px] items-center rounded-full px-4 text-xs font-medium capitalize text-white">
+              {lockedSex} Anatomy
+            </span>
+          ) : (
+            <div
+              role="group"
+              aria-label="Anatomical sex"
+              className="relative grid grid-cols-2 rounded-2xl bg-white/[0.05] border border-white/12 p-1"
+            >
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute top-1 bottom-1 left-1 w-[calc(50%-4px)] rounded-xl bento-magenta transition-transform duration-200 ease-out"
+                style={{
+                  transform: sex === "female" ? "translateX(100%)" : "translateX(0%)",
+                }}
+              />
+              {(["male", "female"] as const).map((option) => (
+                <button
+                  key={option}
+                  type="button"
+                  onClick={() => setSelectedSex(option)}
+                  aria-pressed={sex === option}
+                  className={`relative z-10 min-h-[36px] min-w-[72px] rounded-xl px-3.5 text-xs font-medium capitalize transition-colors duration-150 cursor-pointer ${
+                    sex === option
+                      ? "text-white"
+                      : "text-text-secondary hover:text-white"
+                  }`}
+                >
+                  {option}
+                </button>
+              ))}
+            </div>
+          )}
 
           {/* 3D Camera Angle Smooth Sliding Control */}
           <div
