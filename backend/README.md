@@ -19,7 +19,7 @@ Fill in `backend/.env`:
 - `SUPABASE_SERVICE_ROLE_KEY`: Your Supabase service role key (server-side only)
 - `SUPABASE_JWT_SECRET`: Your Supabase JWT secret (Project Settings -> API -> JWT Secret)
 - `GROQ_API_KEY`: Your Groq API key (server-side only)
-- `GROQ_MODEL`: e.g. `llama-3.1-8b-instant`
+- `GROQ_MODEL`: e.g. `qwen/qwen3.8-27b`
 
 ## 2. Supabase Migration
 

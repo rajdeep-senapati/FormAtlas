@@ -69,7 +69,7 @@ Never expose service-role keys, JWT secrets, or Groq API keys in `NEXT_PUBLIC_*`
 | `SUPABASE_SERVICE_ROLE_KEY` | Yes | Backend-only Supabase service-role key |
 | `SUPABASE_JWT_SECRET` | Yes | JWT secret used for token verification fallback |
 | `GROQ_API_KEY` | Yes (AI Coach) | Backend-only Groq API key |
-| `GROQ_MODEL` | Optional | Default: `llama-3.1-8b-instant` |
+| `GROQ_MODEL` | Optional | Default: `qwen/qwen3.8-27b` |
 | `GROQ_MAX_TOKENS` | Optional | Default: `350` |
 | `GROQ_TIMEOUT_SECONDS` | Optional | Default: `20.0` |
 | `COMPANION_DAILY_QUOTA` | Optional | Default: `30` |

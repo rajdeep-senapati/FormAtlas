@@ -19,7 +19,7 @@ class Settings(BaseSettings):
     supabase_jwt_secret: str = ""
 
     groq_api_key: str = ""
-    groq_model: str = "llama-3.1-8b-instant"
+    groq_model: str = "qwen/qwen3.8-27b"
     groq_max_tokens: int = 350
     groq_timeout_seconds: float = 20.0
 
