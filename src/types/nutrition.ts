@@ -13,7 +13,7 @@ export type DietaryRestriction =
 
 export type PriceStatus = "estimated" | "verified";
 
-export type NutritionPlanStatus = "active-demo" | "pending-backend";
+export type NutritionPlanStatus = "active" | "active-demo" | "pending-backend";
 
 export type SubscriptionTier = "free" | "pro";
 
@@ -50,7 +50,7 @@ export interface PlannedMeal {
 }
 
 export interface NutritionPlanProfile {
-  isSampleDemo: true;
+  isSampleDemo: boolean;
   planName: string;
   planStatus: NutritionPlanStatus;
   planDateIso: string;
@@ -99,6 +99,6 @@ export interface BudgetSummary {
 export interface NutritionEntitlementState {
   tier: SubscriptionTier;
   canRegeneratePlan: boolean;
-  isBackendEnforced: false;
+  isBackendEnforced: boolean;
   statusNote: string;
 }

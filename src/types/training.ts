@@ -86,14 +86,14 @@ export interface Exercise {
   youtubeSearchQuery?: string;
 }
 
-export type PlanStatus = "active-demo" | "paused" | "pending-backend";
+export type PlanStatus = "active" | "active-demo" | "paused" | "pending-backend";
 
 export type SubscriptionTier = "free" | "pro";
 
 export interface PlanEntitlementState {
   tier: SubscriptionTier;
   canGenerateNewPlan: boolean;
-  isBackendEnforced: false;
+  isBackendEnforced: boolean;
   statusNote: string;
 }
 

@@ -53,8 +53,16 @@ class FakeQuery:
         self.update_payload = payload
         return self
 
+    def delete(self):
+        self.delete_mode = True
+        return self
+
     def execute(self):
         rows = self.store.setdefault(self.table_name, [])
+        if getattr(self, "delete_mode", False):
+            remaining = [r for r in rows if not all(r.get(k) == v for k, v in self.filters)]
+            self.store[self.table_name] = remaining
+            return type("Res", (), {"data": []})()
         if self.update_payload is not None:
             for r in rows:
                 if all(r.get(k) == v for k, v in self.filters):
@@ -226,5 +234,63 @@ def test_entitlements_and_admin_rbac_separation(monkeypatch):
                 ).status_code
                 == 200
             )
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_onboarding_persistence_failure_preserves_existing_active_plans(monkeypatch):
+    monkeypatch.setattr(settings, "supabase_url", "")
+    monkeypatch.setattr(settings, "supabase_jwt_secret", TEST_JWT_SECRET)
+
+    class FailingNutritionDB(FakeDB):
+        def table(self, name: str):
+            query = super().table(name)
+            if name == "nutrition_plans":
+                orig_execute = query.execute
+
+                def failing_execute():
+                    if query.insert_payload is not None:
+                        raise RuntimeError("Simulated nutrition insert failure")
+                    return orig_execute()
+
+                query.execute = failing_execute
+            return query
+
+    fake_db = FailingNutritionDB()
+    fake_db.store["entitlements"] = [
+        {
+            "id": "ent-pro",
+            "user_id": "regen-user",
+            "tier": "pro",
+            "source": "admin_granted",
+            "expires_at": None,
+            "revoked_at": None,
+        }
+    ]
+    fake_db.store["workout_plans"] = [
+        {"id": "old-wp-1", "user_id": "regen-user", "status": "active", "name": "Old Workout"}
+    ]
+    fake_db.store["nutrition_plans"] = [
+        {"id": "old-np-1", "user_id": "regen-user", "status": "active", "plan_name": "Old Nutrition"}
+    ]
+
+    app.dependency_overrides[get_supabase_client] = lambda: fake_db
+    try:
+        with TestClient(app, raise_server_exceptions=False) as tc:
+            tok = make_token("regen-user")
+            res = tc.post(
+                "/api/v1/plans/regenerate",
+                headers={"Authorization": f"Bearer {tok}"},
+                json=sample_onboarding(),
+            )
+            assert res.status_code == 500
+
+        # Old active plans MUST remain active and untouched
+        active_wps = [w for w in fake_db.store["workout_plans"] if w["status"] == "active"]
+        active_nps = [n for n in fake_db.store["nutrition_plans"] if n["status"] == "active"]
+        assert len(active_wps) == 1 and active_wps[0]["id"] == "old-wp-1"
+        assert len(active_nps) == 1 and active_nps[0]["id"] == "old-np-1"
+        # Rolled-back partial workout exercises must be cleaned up
+        assert len(fake_db.store.get("workout_plan_exercises", [])) == 0
     finally:
         app.dependency_overrides.clear()

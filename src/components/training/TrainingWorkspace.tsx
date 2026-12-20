@@ -47,6 +47,7 @@ export function TrainingWorkspace() {
 
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(false);
   const [authLoading, setAuthLoading] = useState<boolean>(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [userProgramme, setUserProgramme] = useState<GeneratedProgramme | null>(
     null
   );
@@ -75,13 +76,18 @@ export function TrainingWorkspace() {
         const res = await fetch(`${API_BASE_URL}/api/v1/plans/current`, {
           headers: { Authorization: `Bearer ${session.access_token}` },
         });
-        if (res.ok) {
+        if (!res.ok) {
+          setLoadError(`Unable to load your training plan right now (HTTP ${res.status}).`);
+          return;
+        }
+        {
+          setLoadError(null);
           const data = await res.json();
           if (data.entitlement) {
             setEntitlement({
               tier: data.entitlement.tier,
               canGenerateNewPlan: Boolean(data.entitlement.can_regenerate_plans),
-              isBackendEnforced: false,
+              isBackendEnforced: true,
               statusNote:
                 data.entitlement.tier === "pro"
                   ? "Pro subscription active — plan regeneration is unlocked."
@@ -207,6 +213,8 @@ export function TrainingWorkspace() {
             });
           }
         }
+      } catch {
+        setLoadError("Unable to reach the server to load your training plan.");
       } finally {
         setAuthLoading(false);
       }
@@ -239,6 +247,27 @@ export function TrainingWorkspace() {
     return (
       <div className="bento-obsidian rounded-[28px] p-6 text-xs text-text-secondary">
         Loading your training plan...
+      </div>
+    );
+  }
+
+  if (isAuthenticated && loadError) {
+    return (
+      <div className="bento-obsidian rounded-[28px] p-6 sm:p-8 space-y-4 max-w-xl">
+        <span className="text-[11px] font-mono uppercase tracking-wider text-rose-300">
+          Could Not Load Plan
+        </span>
+        <h1 className="text-xl font-semibold text-white">
+          Unable to load your training plan
+        </h1>
+        <p className="text-xs text-text-secondary leading-relaxed">{loadError}</p>
+        <button
+          type="button"
+          onClick={() => window.location.reload()}
+          className="bento-cta-pill inline-flex min-h-[44px] items-center rounded-full px-6 text-xs font-semibold text-white cursor-pointer"
+        >
+          Retry
+        </button>
       </div>
     );
   }
@@ -291,7 +320,9 @@ export function TrainingWorkspace() {
                 Assigned Training Plan
               </span>
               <span className="rounded-full bg-white/[0.06] border border-white/12 px-2.5 py-0.5 text-[10px] font-mono text-text-secondary">
-                Demo Plan · Assigned After Onboarding
+                {isAuthenticated
+                  ? "Personalised · Saved to Account"
+                  : "Demo Plan · Assigned After Onboarding"}
               </span>
             </div>
             <h1 className="mt-1 text-xl sm:text-2xl font-semibold tracking-tight text-white">
@@ -419,7 +450,7 @@ export function TrainingWorkspace() {
                 Plan Details
               </h2>
               <span className="rounded-full bg-emerald-500/20 border border-emerald-400/40 px-2.5 py-0.5 text-[11px] font-mono text-emerald-200">
-                Active (Demo)
+                {isAuthenticated ? "Active" : "Active (Demo)"}
               </span>
             </div>
 
@@ -509,7 +540,10 @@ export function TrainingWorkspace() {
       </div>
 
       {/* Print / PDF Document */}
-      <PrintablePlanDocument programme={programme} />
+      <PrintablePlanDocument
+        programme={programme}
+        isSampleDemo={!isAuthenticated}
+      />
     </>
   );
 }

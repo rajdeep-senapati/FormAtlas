@@ -1,4 +1,4 @@
-﻿import type { ComputedNutritionPlan } from "@/lib/nutrition/nutritionMath";
+import type { ComputedNutritionPlan } from "@/lib/nutrition/nutritionMath";
 import type { NutritionPlanProfile } from "@/types/nutrition";
 
 interface PrintableNutritionDocumentProps {
@@ -18,7 +18,9 @@ export function PrintableNutritionDocument({
       <header className="border-b-2 border-gray-900 pb-4 flex items-start justify-between gap-4">
         <div>
           <p className="text-xs font-mono uppercase tracking-widest text-gray-600">
-            FormAtlas · Assigned Nutrition Plan (Demo)
+            {plan.isSampleDemo
+              ? "FormAtlas · Assigned Nutrition Plan (Demo)"
+              : "FormAtlas · Assigned Nutrition Plan"}
           </p>
           <h1 className="mt-1 text-2xl font-bold text-gray-900">
             {plan.planName}
@@ -105,8 +107,9 @@ export function PrintableNutritionDocument({
       </div>
 
       <footer className="text-[11px] text-gray-600 border-t border-gray-300 pt-3">
-        Prices shown are estimated regional demo values ({plan.locationLabel}),
-        not real-time store prices.
+        Prices shown are estimated regional reference values ({plan.locationLabel}),
+        not real-time store prices. Calorie targets are estimated baselines, not
+        medical measurements.
       </footer>
     </article>
   );

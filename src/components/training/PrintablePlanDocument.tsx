@@ -4,6 +4,7 @@ import type { GeneratedProgramme } from "@/types/training";
 
 interface PrintablePlanDocumentProps {
   programme: GeneratedProgramme;
+  isSampleDemo?: boolean;
 }
 
 /**
@@ -11,6 +12,7 @@ interface PrintablePlanDocumentProps {
  */
 export function PrintablePlanDocument({
   programme,
+  isSampleDemo = true,
 }: PrintablePlanDocumentProps) {
   const trainingDays = programme.schedule.filter((s) => s.isTrainingDay).length;
   const recoveryDays = programme.schedule.length - trainingDays;
@@ -24,7 +26,9 @@ export function PrintablePlanDocument({
       <header className="border-b-2 border-gray-900 pb-4 flex items-start justify-between gap-4">
         <div>
           <p className="text-xs font-mono uppercase tracking-widest text-gray-600">
-            FormAtlas · Assigned Training Plan (Demo)
+            {isSampleDemo
+              ? "FormAtlas · Assigned Training Plan (Demo)"
+              : "FormAtlas · Assigned Training Plan"}
           </p>
           <h1 className="mt-1 text-2xl font-bold text-gray-900">
             {programme.name}
@@ -37,7 +41,7 @@ export function PrintablePlanDocument({
         </div>
         <div className="text-right text-xs text-gray-600 font-mono">
           <p>Level: {programme.experienceLevel}</p>
-          <p>Status: Active (Demo)</p>
+          <p>Status: {isSampleDemo ? "Active (Demo)" : "Active"}</p>
         </div>
       </header>
 

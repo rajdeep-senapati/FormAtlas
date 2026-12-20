@@ -30,6 +30,7 @@ const DEMO_NUTRITION_ENTITLEMENT: NutritionEntitlementState = {
 export function NutritionWorkspace() {
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [authLoading, setAuthLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [userPlan, setUserPlan] = useState<NutritionPlanProfile | null>(null);
   const [entitlement, setEntitlement] = useState<NutritionEntitlementState>(
     DEMO_NUTRITION_ENTITLEMENT
@@ -52,7 +53,12 @@ export function NutritionWorkspace() {
         const res = await fetch(`${API_BASE_URL}/api/v1/plans/current`, {
           headers: { Authorization: `Bearer ${session.access_token}` },
         });
-        if (res.ok) {
+        if (!res.ok) {
+          setLoadError(`Unable to load your nutrition plan right now (HTTP ${res.status}).`);
+          return;
+        }
+        {
+          setLoadError(null);
           const data = await res.json();
           if (data.entitlement) {
             const isPro = data.entitlement.tier === "pro";
@@ -61,7 +67,7 @@ export function NutritionWorkspace() {
               canRegeneratePlan: Boolean(
                 data.entitlement.can_regenerate_plans ?? isPro
               ),
-              isBackendEnforced: false,
+              isBackendEnforced: true,
               statusNote: isPro
                 ? "Pro subscription active — meal plan regeneration is unlocked."
                 : "Want a fresh meal plan anytime? Upgrade to FormAtlas Pro (₹99/mo or ₹999/yr).",
@@ -75,9 +81,9 @@ export function NutritionWorkspace() {
               items: { food_id: string; grams: number }[];
             }[];
             setUserPlan({
-              isSampleDemo: true,
+              isSampleDemo: false,
               planName: np.plan_name,
-              planStatus: "active-demo",
+              planStatus: "active",
               planDateIso: String(np.created_at ?? "2026-12-19").slice(0, 10),
               dietaryPreference: (np.dietary_preference as DietaryPreference) || "omnivore",
               restrictions: (np.restrictions ?? []) as DietaryRestriction[],
@@ -100,6 +106,8 @@ export function NutritionWorkspace() {
             });
           }
         }
+      } catch {
+        setLoadError("Unable to reach the server to load your nutrition plan.");
       } finally {
         setAuthLoading(false);
       }
@@ -158,6 +166,27 @@ export function NutritionWorkspace() {
     return (
       <div className="bento-obsidian rounded-[28px] p-6 text-xs text-text-secondary">
         Loading your nutrition plan...
+      </div>
+    );
+  }
+
+  if (isAuthenticated && loadError) {
+    return (
+      <div className="bento-obsidian rounded-[28px] p-6 sm:p-8 space-y-4 max-w-xl">
+        <span className="text-[11px] font-mono uppercase tracking-wider text-rose-300">
+          Could Not Load Plan
+        </span>
+        <h1 className="text-xl font-semibold text-white">
+          Unable to load your nutrition plan
+        </h1>
+        <p className="text-xs text-slate-200 leading-relaxed">{loadError}</p>
+        <button
+          type="button"
+          onClick={() => window.location.reload()}
+          className="bento-cta-pill inline-flex min-h-[44px] items-center rounded-full px-6 text-xs font-semibold text-white cursor-pointer"
+        >
+          Retry
+        </button>
       </div>
     );
   }
@@ -248,7 +277,7 @@ export function NutritionWorkspace() {
                 </p>
               </div>
               <span className="rounded-full bg-emerald-500/20 border border-emerald-400/40 px-2.5 py-0.5 text-[11px] font-mono text-emerald-200">
-                Active (Demo)
+                {plan.isSampleDemo ? "Active (Demo)" : "Active"}
               </span>
             </div>
 
@@ -320,6 +349,9 @@ export function NutritionWorkspace() {
                 </div>
               </div>
             </div>
+            <p className="text-[11px] text-text-muted">
+              Calorie and macro targets are estimated baselines, not medical measurements.
+            </p>
           </div>
 
           {/* Budget Overview & Entitlement */}

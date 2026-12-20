@@ -194,31 +194,52 @@ def _run_and_persist_plans(
     log_engine_trace(db, user_id, "workout", workout_result["trace"])
     log_engine_trace(db, user_id, "nutrition", nutrition_result["trace"])
 
-    # Archive previous active plans before persisting new active ones
-    db.table("workout_plans").update({"status": "archived"}).eq("user_id", user_id).eq("status", "active").execute()
-    db.table("nutrition_plans").update({"status": "archived"}).eq("user_id", user_id).eq("status", "active").execute()
-
     w_plan = workout_result["plan"]
     n_plan = nutrition_result["plan"]
 
-    wp_res = db.table("workout_plans").insert(
-        {
-            "user_id": user_id,
-            "name": w_plan["name"],
-            "goal": w_plan["goal"],
-            "split": w_plan["split"],
-            "weekly_frequency": w_plan["weekly_frequency"],
-            "session_duration_min": w_plan["session_duration_min"],
-            "status": "active",
-            "schedule": w_plan["schedule"],
-        }
-    ).execute()
-    if wp_res.data:
-        plan_id = wp_res.data[0]["id"]
+    # Snapshot previously active plan IDs WITHOUT archiving yet so a failure
+    # mid-insert never leaves the user without an active plan.
+    old_wp_res = (
+        db.table("workout_plans")
+        .select("id")
+        .eq("user_id", user_id)
+        .eq("status", "active")
+        .execute()
+    )
+    old_np_res = (
+        db.table("nutrition_plans")
+        .select("id")
+        .eq("user_id", user_id)
+        .eq("status", "active")
+        .execute()
+    )
+    old_wp_ids = [row["id"] for row in (old_wp_res.data or []) if row.get("id")]
+    old_np_ids = [row["id"] for row in (old_np_res.data or []) if row.get("id")]
+
+    new_wp_id: str | None = None
+    new_np_id: str | None = None
+
+    try:
+        wp_res = db.table("workout_plans").insert(
+            {
+                "user_id": user_id,
+                "name": w_plan["name"],
+                "goal": w_plan["goal"],
+                "split": w_plan["split"],
+                "weekly_frequency": w_plan["weekly_frequency"],
+                "session_duration_min": w_plan["session_duration_min"],
+                "status": "active",
+                "schedule": w_plan["schedule"],
+            }
+        ).execute()
+        if not wp_res.data or not wp_res.data[0].get("id"):
+            raise RuntimeError("Workout plan insert did not return an ID.")
+        new_wp_id = wp_res.data[0]["id"]
+
         for ex in w_plan["exercises"]:
             db.table("workout_plan_exercises").insert(
                 {
-                    "plan_id": plan_id,
+                    "plan_id": new_wp_id,
                     "user_id": user_id,
                     "day_label": ex["day_label"],
                     "workout_name": ex["workout_name"],
@@ -231,23 +252,50 @@ def _run_and_persist_plans(
                 }
             ).execute()
 
-    db.table("nutrition_plans").insert(
-        {
-            "user_id": user_id,
-            "plan_name": n_plan["plan_name"],
-            "daily_calorie_target": n_plan["daily_calorie_target"],
-            "daily_protein_target": n_plan["daily_protein_target"],
-            "daily_budget_inr": n_plan["daily_budget_inr"],
-            "daily_estimated_cost_inr": n_plan["daily_estimated_cost_inr"],
-            "weekly_estimated_cost_inr": n_plan["weekly_estimated_cost_inr"],
-            "is_within_budget": n_plan["is_within_budget"],
-            "solver_used": n_plan["solver_used"],
-            "dietary_preference": n_plan["dietary_preference"],
-            "restrictions": n_plan["restrictions"],
-            "status": "active",
-            "meals": n_plan["meals"],
-        }
-    ).execute()
+        np_res = db.table("nutrition_plans").insert(
+            {
+                "user_id": user_id,
+                "plan_name": n_plan["plan_name"],
+                "daily_calorie_target": n_plan["daily_calorie_target"],
+                "daily_protein_target": n_plan["daily_protein_target"],
+                "daily_budget_inr": n_plan["daily_budget_inr"],
+                "daily_estimated_cost_inr": n_plan["daily_estimated_cost_inr"],
+                "weekly_estimated_cost_inr": n_plan["weekly_estimated_cost_inr"],
+                "is_within_budget": n_plan["is_within_budget"],
+                "solver_used": n_plan["solver_used"],
+                "dietary_preference": n_plan["dietary_preference"],
+                "restrictions": n_plan["restrictions"],
+                "status": "active",
+                "meals": n_plan["meals"],
+            }
+        ).execute()
+        if not np_res.data or not np_res.data[0].get("id"):
+            raise RuntimeError("Nutrition plan insert did not return an ID.")
+        new_np_id = np_res.data[0]["id"]
+    except Exception:
+        # Best-effort rollback of any newly inserted partial rows so previous
+        # active plans remain intact and untouched.
+        if new_wp_id:
+            try:
+                db.table("workout_plan_exercises").delete().eq("plan_id", new_wp_id).eq("user_id", user_id).execute()
+            except Exception:
+                pass
+            try:
+                db.table("workout_plans").delete().eq("id", new_wp_id).eq("user_id", user_id).execute()
+            except Exception:
+                pass
+        if new_np_id:
+            try:
+                db.table("nutrition_plans").delete().eq("id", new_np_id).eq("user_id", user_id).execute()
+            except Exception:
+                pass
+        raise
+
+    # Archive previous active plans ONLY after all replacement inserts succeeded.
+    for old_id in old_wp_ids:
+        db.table("workout_plans").update({"status": "archived"}).eq("id", old_id).eq("user_id", user_id).execute()
+    for old_id in old_np_ids:
+        db.table("nutrition_plans").update({"status": "archived"}).eq("id", old_id).eq("user_id", user_id).execute()
 
     return {
         "workout_plan": w_plan,

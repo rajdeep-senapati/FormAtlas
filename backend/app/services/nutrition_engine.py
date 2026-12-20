@@ -54,7 +54,9 @@ def calculate_targets(
 ) -> tuple[int, float]:
     """
     Deterministic calorie & protein targets (explicit units: kcal/day, g/day).
-    Uses neutral Mifflin-St Jeor baseline without inventing undisclosed sex adjustments.
+    Uses a simplified, sex-neutral estimated baseline derived from body-weight,
+    height, and age terms (without the sex-specific Mifflin-St Jeor constant).
+    These are general fitness estimates, not medical measurements.
     """
     bmr = 10.0 * weight_kg + 6.25 * height_cm - 5.0 * age
     activity_factor = 1.375 if training_days_per_week <= 3 else 1.55
