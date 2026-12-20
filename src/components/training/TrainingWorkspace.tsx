@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
+import { fetchWithRetry } from "@/lib/api/fetchWithRetry";
 import {
   DEFAULT_DEMO_TRAINING_CONFIG,
   GOAL_LABELS,
@@ -47,6 +48,7 @@ export function TrainingWorkspace() {
 
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(false);
   const [authLoading, setAuthLoading] = useState<boolean>(true);
+  const [wakingServer, setWakingServer] = useState<boolean>(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [userProgramme, setUserProgramme] = useState<GeneratedProgramme | null>(
     null
@@ -73,9 +75,11 @@ export function TrainingWorkspace() {
       }
       setIsAuthenticated(true);
       try {
-        const res = await fetch(`${API_BASE_URL}/api/v1/plans/current`, {
-          headers: { Authorization: `Bearer ${session.access_token}` },
-        });
+        const res = await fetchWithRetry(
+          `${API_BASE_URL}/api/v1/plans/current`,
+          { headers: { Authorization: `Bearer ${session.access_token}` } },
+          { onSlowRequest: () => setWakingServer(true) }
+        );
         if (!res.ok) {
           setLoadError(`Unable to load your training plan right now (HTTP ${res.status}).`);
           return;
@@ -216,6 +220,7 @@ export function TrainingWorkspace() {
       } catch {
         setLoadError("Unable to reach the server to load your training plan.");
       } finally {
+        setWakingServer(false);
         setAuthLoading(false);
       }
     });
@@ -245,8 +250,13 @@ export function TrainingWorkspace() {
 
   if (authLoading) {
     return (
-      <div className="bento-obsidian rounded-[28px] p-6 text-xs text-text-secondary">
-        Loading your training plan...
+      <div className="bento-obsidian rounded-[28px] p-6 text-xs text-text-secondary space-y-1.5">
+        <p>Loading your training plan...</p>
+        {wakingServer && (
+          <p className="text-[11px] font-mono text-sky-300">
+            Waking up server, please wait...
+          </p>
+        )}
       </div>
     );
   }

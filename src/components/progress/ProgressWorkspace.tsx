@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState, type ChangeEvent, type FormEvent } from "react";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
+import { fetchWithRetry } from "@/lib/api/fetchWithRetry";
 import {
   buildProgressTimeline,
   calculateBmi,
@@ -23,6 +24,7 @@ export function ProgressWorkspace() {
   const [todayIso, setTodayIso] = useState<string>("");
   const [isSignedIn, setIsSignedIn] = useState<boolean>(false);
   const [authChecked, setAuthChecked] = useState<boolean>(false);
+  const [wakingServer, setWakingServer] = useState<boolean>(false);
   const [authPromptAction, setAuthPromptAction] = useState<string | null>(null);
 
   // Body Metrics state (empty by default — no fabricated user history)
@@ -92,8 +94,16 @@ export function ProgressWorkspace() {
       const headers = { Authorization: `Bearer ${accessToken}` };
       try {
         const [photosRes, summaryRes] = await Promise.all([
-          fetch(`${API_BASE_URL}/api/v1/progress/photos`, { headers }),
-          fetch(`${API_BASE_URL}/api/v1/progress/summary`, { headers }),
+          fetchWithRetry(
+            `${API_BASE_URL}/api/v1/progress/photos`,
+            { headers },
+            { onSlowRequest: () => setWakingServer(true) }
+          ),
+          fetchWithRetry(
+            `${API_BASE_URL}/api/v1/progress/summary`,
+            { headers },
+            { onSlowRequest: () => setWakingServer(true) }
+          ),
         ]);
 
         if (photosRes.ok) {
@@ -182,6 +192,8 @@ export function ProgressWorkspace() {
         }
       } catch {
         // Keep empty state gracefully
+      } finally {
+        setWakingServer(false);
       }
     };
 
@@ -634,6 +646,11 @@ export function ProgressWorkspace() {
           <h1 className="mt-1 text-xl sm:text-2xl font-semibold tracking-tight text-white">
             Your Recorded Progress
           </h1>
+          {wakingServer && (
+            <p className="mt-1 text-[11px] font-mono text-sky-300">
+              Waking up server, please wait...
+            </p>
+          )}
         </div>
       </div>
 

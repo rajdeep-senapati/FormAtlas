@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
+import { fetchWithRetry } from "@/lib/api/fetchWithRetry";
 
 const API_BASE_URL =
   process.env.NEXT_PUBLIC_COMPANION_API_URL ?? "http://localhost:8000";
@@ -158,7 +159,9 @@ export function OnboardingWizard() {
   const [budgetInr, setBudgetInr] = useState("350");
 
   const [submitting, setSubmitting] = useState(false);
+  const [wakingServer, setWakingServer] = useState(false);
   const [generationPhase, setGenerationPhase] = useState<"idle" | "saving" | "verifying" | "error">("idle");
+  const [pendingVerificationData, setPendingVerificationData] = useState<GeneratedResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<GeneratedResult | null>(null);
 
@@ -295,8 +298,111 @@ export function OnboardingWizard() {
     setStep((prev) => Math.min(3, prev + 1));
   };
 
+  const verifyPersistedPlans = async (
+    accessToken: string,
+    generatedData: GeneratedResult
+  ) => {
+    setGenerationPhase("verifying");
+    setError(null);
+    const verifyRes = await fetchWithRetry(
+      `${API_BASE_URL}/api/v1/plans/current`,
+      { headers: { Authorization: `Bearer ${accessToken}` } },
+      { onSlowRequest: () => setWakingServer(true) }
+    );
+    if (!verifyRes.ok) {
+      setGenerationPhase("error");
+      setError(
+        "Your plans were saved, but we could not verify them yet. Please tap Retry Verification."
+      );
+      return false;
+    }
+    const verified = (await verifyRes.json()) as {
+      workout_plan?: unknown;
+      nutrition_plan?: unknown;
+    };
+    if (!verified.workout_plan || !verified.nutrition_plan) {
+      setGenerationPhase("error");
+      setError(
+        "Your workout and nutrition plans are not both available yet. Please tap Retry Verification."
+      );
+      return false;
+    }
+
+    // Compute deterministic body-fat estimate for the completion screen (non-blocking)
+    let bodyFatEstimate: BodyFatEstimate | null = null;
+    try {
+      const bfPayload: Record<string, string | number> = {
+        sex: anatomySex,
+        age: Number.parseInt(age, 10),
+        height_cm: Number.parseFloat(heightCm),
+        weight_kg: Number.parseFloat(weightKg),
+      };
+      if (waistCm.trim() && neckCm.trim()) {
+        bfPayload.waist_cm = Number.parseFloat(waistCm);
+        bfPayload.neck_cm = Number.parseFloat(neckCm);
+        if (anatomySex === "female" && hipCm.trim()) {
+          bfPayload.hip_cm = Number.parseFloat(hipCm);
+        }
+      }
+      const bfRes = await fetch(`${API_BASE_URL}/api/v1/progress/body-fat`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${accessToken}`,
+        },
+        body: JSON.stringify(bfPayload),
+      });
+      if (bfRes.ok) {
+        bodyFatEstimate = (await bfRes.json()) as BodyFatEstimate;
+      }
+    } catch {
+      // Non-blocking
+    }
+
+    setPendingVerificationData(null);
+    setGenerationPhase("idle");
+    setResult({
+      ...generatedData,
+      body_fat_estimate: bodyFatEstimate,
+    });
+    router.refresh();
+    return true;
+  };
+
+  const handleRetryVerification = async () => {
+    if (submittingRef.current || !pendingVerificationData) return;
+    const supabase = createClient();
+    if (!supabase) return;
+    const {
+      data: { session },
+    } = await supabase.auth.getSession();
+    if (!session?.access_token) {
+      setError("Please sign in again to verify your saved plans.");
+      return;
+    }
+    submittingRef.current = true;
+    setSubmitting(true);
+    try {
+      await verifyPersistedPlans(session.access_token, pendingVerificationData);
+    } catch {
+      setGenerationPhase("error");
+      setError(
+        "Still unable to verify your saved plans. Please tap Retry Verification."
+      );
+    } finally {
+      setWakingServer(false);
+      submittingRef.current = false;
+      setSubmitting(false);
+    }
+  };
+
   const handleGenerate = async () => {
     if (submittingRef.current) return;
+    // If generation already succeeded and only verification failed, never re-POST.
+    if (pendingVerificationData) {
+      await handleRetryVerification();
+      return;
+    }
     if (!validateStep(1) || !validateStep(2) || !validateStep(3)) return;
 
     const supabase = createClient();
@@ -368,40 +474,44 @@ export function OnboardingWizard() {
         }).catch(() => undefined);
       }
 
-      const res = await fetch(`${API_BASE_URL}/api/v1/onboarding`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${session.access_token}`,
+      const res = await fetchWithRetry(
+        `${API_BASE_URL}/api/v1/onboarding`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${session.access_token}`,
+          },
+          body: JSON.stringify({
+            age: Number.parseInt(age, 10),
+            height_cm: Number.parseFloat(heightCm),
+            weight_kg: parsedWeight,
+            country_code: "IN",
+            region: region.trim() || null,
+            fitness_goal: goal,
+            experience_level: experience,
+            training_days_per_week: Number.parseInt(days, 10),
+            session_duration_min: Number.parseInt(duration, 10),
+            training_location: location,
+            available_equipment: equipment.length > 0 ? equipment : ["bodyweight"],
+            physical_limitations: limitations,
+            dietary_preference: diet,
+            dietary_restrictions: restrictions,
+            food_likes: likes
+              .split(",")
+              .map((s) => s.trim())
+              .filter(Boolean),
+            food_dislikes: dislikes
+              .split(",")
+              .map((s) => s.trim())
+              .filter(Boolean),
+            daily_budget_inr: Number.parseFloat(budgetInr),
+            training_notes: trainingNotes.trim() || null,
+            nutrition_notes: nutritionNotes.trim() || null,
+          }),
         },
-        body: JSON.stringify({
-          age: Number.parseInt(age, 10),
-          height_cm: Number.parseFloat(heightCm),
-          weight_kg: parsedWeight,
-          country_code: "IN",
-          region: region.trim() || null,
-          fitness_goal: goal,
-          experience_level: experience,
-          training_days_per_week: Number.parseInt(days, 10),
-          session_duration_min: Number.parseInt(duration, 10),
-          training_location: location,
-          available_equipment: equipment.length > 0 ? equipment : ["bodyweight"],
-          physical_limitations: limitations,
-          dietary_preference: diet,
-          dietary_restrictions: restrictions,
-          food_likes: likes
-            .split(",")
-            .map((s) => s.trim())
-            .filter(Boolean),
-          food_dislikes: dislikes
-            .split(",")
-            .map((s) => s.trim())
-            .filter(Boolean),
-          daily_budget_inr: Number.parseFloat(budgetInr),
-          training_notes: trainingNotes.trim() || null,
-          nutrition_notes: nutritionNotes.trim() || null,
-        }),
-      });
+        { maxAttempts: 1, onSlowRequest: () => setWakingServer(true) }
+      );
       const data = await res.json();
       if (!res.ok) {
         setGenerationPhase("error");
@@ -409,71 +519,15 @@ export function OnboardingWizard() {
         return;
       }
 
-      // Confirm both persisted plans are actually retrievable before showing "Plans Ready"
-      setGenerationPhase("verifying");
-      const verifyRes = await fetch(`${API_BASE_URL}/api/v1/plans/current`, {
-        headers: { Authorization: `Bearer ${session.access_token}` },
-      });
-      if (!verifyRes.ok) {
-        setGenerationPhase("error");
-        setError(
-          "Your plans were saved, but we could not verify them yet. Please tap Retry to check again."
-        );
-        return;
-      }
-      const verified = (await verifyRes.json()) as {
-        workout_plan?: unknown;
-        nutrition_plan?: unknown;
-      };
-      if (!verified.workout_plan || !verified.nutrition_plan) {
-        setGenerationPhase("error");
-        setError(
-          "Your workout and nutrition plans are not both available yet. Please tap Retry."
-        );
-        return;
-      }
-
-      // Compute deterministic body-fat estimate for the completion screen (non-blocking)
-      let bodyFatEstimate: BodyFatEstimate | null = null;
-      try {
-        const bfPayload: Record<string, string | number> = {
-          sex: anatomySex,
-          age: Number.parseInt(age, 10),
-          height_cm: Number.parseFloat(heightCm),
-          weight_kg: parsedWeight,
-        };
-        if (waistCm.trim() && neckCm.trim()) {
-          bfPayload.waist_cm = Number.parseFloat(waistCm);
-          bfPayload.neck_cm = Number.parseFloat(neckCm);
-          if (anatomySex === "female" && hipCm.trim()) {
-            bfPayload.hip_cm = Number.parseFloat(hipCm);
-          }
-        }
-        const bfRes = await fetch(`${API_BASE_URL}/api/v1/progress/body-fat`, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${session.access_token}`,
-          },
-          body: JSON.stringify(bfPayload),
-        });
-        if (bfRes.ok) {
-          bodyFatEstimate = (await bfRes.json()) as BodyFatEstimate;
-        }
-      } catch {
-        // Non-blocking
-      }
-
-      setGenerationPhase("idle");
-      setResult({
-        ...(data as GeneratedResult),
-        body_fat_estimate: bodyFatEstimate,
-      });
-      router.refresh();
+      const generated = data as GeneratedResult;
+      // Save successful POST result so any retry only calls GET /api/v1/plans/current
+      setPendingVerificationData(generated);
+      await verifyPersistedPlans(session.access_token, generated);
     } catch {
       setGenerationPhase("error");
       setError(`Network error reaching FastAPI backend at ${API_BASE_URL}.`);
     } finally {
+      setWakingServer(false);
       submittingRef.current = false;
       setSubmitting(false);
     }
@@ -502,6 +556,11 @@ export function OnboardingWizard() {
             Please keep this page open. You&apos;ll see your plans once both are
             saved and confirmed ready.
           </p>
+          {wakingServer && (
+            <p className="text-[11px] font-mono text-sky-300">
+              Waking up server, please wait...
+            </p>
+          )}
         </div>
       </div>
     );
@@ -1208,10 +1267,14 @@ export function OnboardingWizard() {
             <button
               type="button"
               disabled={submitting}
-              onClick={() => void handleGenerate()}
+              onClick={() =>
+                void (pendingVerificationData
+                  ? handleRetryVerification()
+                  : handleGenerate())
+              }
               className="rounded-lg bg-rose-500/30 border border-rose-300/40 px-3 py-1 text-[11px] font-semibold text-white hover:bg-rose-500/45 cursor-pointer disabled:opacity-50"
             >
-              Retry
+              {pendingVerificationData ? "Retry Verification" : "Retry"}
             </button>
           )}
         </div>
