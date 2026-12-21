@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
+import { clearAllClientCache } from "@/lib/cache/clientCache";
 
 const API_BASE_URL =
   process.env.NEXT_PUBLIC_COMPANION_API_URL ?? "http://localhost:8000";
@@ -60,6 +61,7 @@ export function AccountSettings() {
     const supabase = createClient();
     if (!supabase) return;
     await supabase.auth.signOut();
+    clearAllClientCache();
     router.push("/login");
     router.refresh();
   };

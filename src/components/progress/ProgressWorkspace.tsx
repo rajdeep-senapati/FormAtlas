@@ -5,6 +5,11 @@ import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
 import { fetchWithRetry } from "@/lib/api/fetchWithRetry";
 import {
+  fetchWithCache,
+  getCachedEntry,
+  invalidateUserCache,
+} from "@/lib/cache/clientCache";
+import {
   buildProgressTimeline,
   calculateBmi,
 } from "@/lib/progress/progressMath";
@@ -90,20 +95,113 @@ export function ProgressWorkspace() {
       return;
     }
 
-    const loadUserProgress = async (accessToken: string) => {
+    const SUMMARY_STALE_MS = 2 * 60 * 1000;
+
+    type ProgressSummaryPayload = {
+      measurements?: {
+        id: string;
+        date_iso: string;
+        weight_kg: number;
+        waist_cm?: number;
+        chest_cm?: number;
+        arms_cm?: number;
+        thighs_cm?: number;
+      }[];
+      workout_sessions?: {
+        id: string;
+        date_iso: string;
+        workout_name: string;
+        duration_min: number;
+        top_lift_note?: string;
+      }[];
+      nutrition_logs?: {
+        id: string;
+        date_iso: string;
+        calories_kcal: number;
+        protein_g: number;
+        within_budget: boolean;
+      }[];
+    };
+
+    const applySummary = (summary: ProgressSummaryPayload) => {
+      if (Array.isArray(summary.measurements)) {
+        setMeasurements(
+          summary.measurements.map((m) => ({
+            id: m.id,
+            dateIso: m.date_iso,
+            weightKg: Number(m.weight_kg),
+            waistCm: m.waist_cm ? Number(m.waist_cm) : undefined,
+            chestCm: m.chest_cm ? Number(m.chest_cm) : undefined,
+            armsCm: m.arms_cm ? Number(m.arms_cm) : undefined,
+            thighsCm: m.thighs_cm ? Number(m.thighs_cm) : undefined,
+            source: "user-entered",
+          }))
+        );
+      }
+      if (Array.isArray(summary.workout_sessions)) {
+        setWorkouts(
+          summary.workout_sessions.map((w) => ({
+            id: w.id,
+            dateIso: w.date_iso,
+            workoutName: w.workout_name,
+            durationMin: w.duration_min,
+            topLiftNote: w.top_lift_note ?? undefined,
+          }))
+        );
+      }
+      if (Array.isArray(summary.nutrition_logs)) {
+        setNutritionLogs(
+          summary.nutrition_logs.map((n) => ({
+            id: n.id,
+            dateIso: n.date_iso,
+            caloriesKcal: n.calories_kcal,
+            proteinG: Number(n.protein_g),
+            withinBudget: Boolean(n.within_budget),
+          }))
+        );
+      }
+    };
+
+    const loadUserProgress = async (userId: string, accessToken: string) => {
       const headers = { Authorization: `Bearer ${accessToken}` };
+      const cachedSummary = userId
+        ? getCachedEntry<ProgressSummaryPayload>(
+            userId,
+            "progress:summary",
+            SUMMARY_STALE_MS
+          )
+        : null;
+      if (cachedSummary) {
+        applySummary(cachedSummary.data);
+      }
+
       try {
-        const [photosRes, summaryRes] = await Promise.all([
-          fetchWithRetry(
-            `${API_BASE_URL}/api/v1/progress/photos`,
-            { headers },
-            { onSlowRequest: () => setWakingServer(true) }
-          ),
-          fetchWithRetry(
-            `${API_BASE_URL}/api/v1/progress/summary`,
-            { headers },
-            { onSlowRequest: () => setWakingServer(true) }
-          ),
+        const photosPromise = fetchWithRetry(
+          `${API_BASE_URL}/api/v1/progress/photos`,
+          { headers },
+          { onSlowRequest: () => setWakingServer(true) }
+        );
+        const summaryPromise =
+          cachedSummary && !cachedSummary.isStale
+            ? Promise.resolve(cachedSummary.data)
+            : fetchWithCache(
+                userId || "anon",
+                "progress:summary",
+                async () => {
+                  const res = await fetchWithRetry(
+                    `${API_BASE_URL}/api/v1/progress/summary`,
+                    { headers },
+                    { onSlowRequest: () => setWakingServer(true) }
+                  );
+                  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                  return (await res.json()) as ProgressSummaryPayload;
+                },
+                { staleTimeMs: SUMMARY_STALE_MS }
+              );
+
+        const [photosRes, summaryData] = await Promise.all([
+          photosPromise,
+          summaryPromise.catch(() => null),
         ]);
 
         if (photosRes.ok) {
@@ -127,71 +225,11 @@ export function ProgressWorkspace() {
           if (mapped[1]) setCompareRightId(mapped[1].id);
         }
 
-        if (summaryRes.ok) {
-          const summary = (await summaryRes.json()) as {
-            measurements?: {
-              id: string;
-              date_iso: string;
-              weight_kg: number;
-              waist_cm?: number;
-              chest_cm?: number;
-              arms_cm?: number;
-              thighs_cm?: number;
-            }[];
-            workout_sessions?: {
-              id: string;
-              date_iso: string;
-              workout_name: string;
-              duration_min: number;
-              top_lift_note?: string;
-            }[];
-            nutrition_logs?: {
-              id: string;
-              date_iso: string;
-              calories_kcal: number;
-              protein_g: number;
-              within_budget: boolean;
-            }[];
-          };
-          if (Array.isArray(summary.measurements)) {
-            setMeasurements(
-              summary.measurements.map((m) => ({
-                id: m.id,
-                dateIso: m.date_iso,
-                weightKg: Number(m.weight_kg),
-                waistCm: m.waist_cm ? Number(m.waist_cm) : undefined,
-                chestCm: m.chest_cm ? Number(m.chest_cm) : undefined,
-                armsCm: m.arms_cm ? Number(m.arms_cm) : undefined,
-                thighsCm: m.thighs_cm ? Number(m.thighs_cm) : undefined,
-                source: "user-entered",
-              }))
-            );
-          }
-          if (Array.isArray(summary.workout_sessions)) {
-            setWorkouts(
-              summary.workout_sessions.map((w) => ({
-                id: w.id,
-                dateIso: w.date_iso,
-                workoutName: w.workout_name,
-                durationMin: w.duration_min,
-                topLiftNote: w.top_lift_note ?? undefined,
-              }))
-            );
-          }
-          if (Array.isArray(summary.nutrition_logs)) {
-            setNutritionLogs(
-              summary.nutrition_logs.map((n) => ({
-                id: n.id,
-                dateIso: n.date_iso,
-                caloriesKcal: n.calories_kcal,
-                proteinG: Number(n.protein_g),
-                withinBudget: Boolean(n.within_budget),
-              }))
-            );
-          }
+        if (summaryData) {
+          applySummary(summaryData);
         }
       } catch {
-        // Keep empty state gracefully
+        // Keep cached or empty state gracefully
       } finally {
         setWakingServer(false);
       }
@@ -202,7 +240,7 @@ export function ProgressWorkspace() {
       setIsSignedIn(signedIn);
       setAuthChecked(true);
       if (session?.access_token) {
-        await loadUserProgress(session.access_token);
+        await loadUserProgress(session.user?.id ?? "", session.access_token);
       }
     });
 
@@ -218,7 +256,7 @@ export function ProgressWorkspace() {
         setWorkouts([]);
         setNutritionLogs([]);
       } else if (session?.access_token) {
-        void loadUserProgress(session.access_token);
+        void loadUserProgress(session.user?.id ?? "", session.access_token);
       }
     });
 
@@ -310,6 +348,9 @@ export function ProgressWorkspace() {
     };
 
     setMeasurements((prev) => [...prev, entry]);
+    if (session.user?.id) {
+      invalidateUserCache(session.user.id, "progress:summary");
+    }
     setWeightInput("");
     setWaistInput("");
     setChestInput("");
@@ -511,6 +552,9 @@ export function ProgressWorkspace() {
         topLiftNote: workoutLiftInput.trim() || undefined,
       },
     ]);
+    if (session.user?.id) {
+      invalidateUserCache(session.user.id, "progress:summary");
+    }
     setWorkoutNameInput("");
     setWorkoutDurationInput("45");
     setWorkoutLiftInput("");
@@ -566,6 +610,9 @@ export function ProgressWorkspace() {
         withinBudget: withinBudgetInput,
       },
     ]);
+    if (session.user?.id) {
+      invalidateUserCache(session.user.id, "progress:summary");
+    }
     setCalInput("");
     setProteinInput("");
   };

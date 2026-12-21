@@ -162,20 +162,20 @@ export function WorkoutDetailView({
                   </div>
 
                   {/* Action Buttons */}
-                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <div className="flex flex-nowrap items-center justify-between sm:justify-end gap-2.5 shrink-0 w-full sm:w-auto">
                     <a
                       href={videoLink.url}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="inline-flex min-h-[44px] items-center gap-1.5 rounded-2xl bg-rose-500/20 border border-rose-400/40 px-3.5 text-xs font-medium text-rose-100 hover:bg-rose-500/30 transition-colors"
+                      className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-2xl bg-rose-500/20 border border-rose-400/40 px-4 text-xs font-medium text-rose-100 hover:bg-rose-500/30 transition-colors whitespace-nowrap"
                     >
-                      <span>{videoLink.label}</span>
+                      <span>YouTube</span>
                       <span aria-hidden="true">↗</span>
                     </a>
                     <button
                       type="button"
                       onClick={() => onOpenExercise(ex.id)}
-                      className="min-h-[44px] rounded-2xl bg-white/[0.08] border border-white/15 px-3.5 text-xs font-medium text-white hover:bg-white/[0.15] transition-colors cursor-pointer"
+                      className="min-h-[44px] rounded-2xl bg-white/[0.08] border border-white/15 px-4 text-xs font-medium text-white hover:bg-white/[0.15] transition-colors cursor-pointer whitespace-nowrap"
                     >
                       Full Details
                     </button>

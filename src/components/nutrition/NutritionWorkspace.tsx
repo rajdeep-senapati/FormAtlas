@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
 import { fetchWithRetry } from "@/lib/api/fetchWithRetry";
+import { fetchWithCache, getCachedEntry } from "@/lib/cache/clientCache";
 import { DEFAULT_DEMO_NUTRITION_PLAN, FOOD_DATABASE } from "@/data/foods";
 import {
   computeNutritionPlan,
@@ -50,68 +51,108 @@ export function NutritionWorkspace() {
         setAuthLoading(false);
         return;
       }
+      const userId = session.user?.id ?? "";
       setIsAuthenticated(true);
+
+      const applyNutritionData = (data: Record<string, unknown>) => {
+        if (data.entitlement && typeof data.entitlement === "object") {
+          const ent = data.entitlement as {
+            tier: "free" | "pro";
+            can_regenerate_plans?: boolean;
+          };
+          const isPro = ent.tier === "pro";
+          setEntitlement({
+            tier: ent.tier,
+            canRegeneratePlan: Boolean(ent.can_regenerate_plans ?? isPro),
+            isBackendEnforced: true,
+            statusNote: isPro
+              ? "Pro subscription active — meal plan regeneration is unlocked."
+              : "Want a fresh meal plan anytime? Upgrade to FormAtlas Pro (₹99/mo or ₹999/yr).",
+          });
+        }
+        const np = data.nutrition_plan as
+          | {
+              plan_name: string;
+              created_at?: string;
+              dietary_preference?: string;
+              restrictions?: string[];
+              daily_calorie_target: number;
+              daily_protein_target: number;
+              daily_budget_inr: number;
+              meals?: {
+                name: string;
+                timing: string;
+                items: { food_id: string; grams: number }[];
+              }[];
+            }
+          | undefined;
+        if (np) {
+          const meals = np.meals ?? [];
+          setUserPlan({
+            isSampleDemo: false,
+            planName: np.plan_name,
+            planStatus: "active",
+            planDateIso: String(np.created_at ?? "2026-12-19").slice(0, 10),
+            dietaryPreference:
+              (np.dietary_preference as DietaryPreference) || "omnivore",
+            restrictions: (np.restrictions ?? []) as DietaryRestriction[],
+            locationLabel: "India (Estimated Avg)",
+            dailyCalorieTargetKcal: np.daily_calorie_target,
+            dailyProteinTargetG: Number(np.daily_protein_target),
+            dailyBudgetInr: Number(np.daily_budget_inr),
+            meals: meals.map((m, idx) => ({
+              id: `meal-${idx}`,
+              name: m.name,
+              timing: m.timing,
+              items: m.items
+                .filter((it) => FOOD_DATABASE.some((f) => f.id === it.food_id))
+                .map((it) => ({
+                  foodId: it.food_id,
+                  grams: it.grams,
+                  portionLabel: `${it.grams}g`,
+                })),
+            })),
+          });
+        }
+      };
+
+      const cached = userId
+        ? getCachedEntry<Record<string, unknown>>(userId, "plans:current")
+        : null;
+      if (cached) {
+        applyNutritionData(cached.data);
+        setAuthLoading(false);
+        if (!cached.isStale) return;
+      }
+
       try {
-        const res = await fetchWithRetry(
-          `${API_BASE_URL}/api/v1/plans/current`,
-          { headers: { Authorization: `Bearer ${session.access_token}` } },
-          { onSlowRequest: () => setWakingServer(true) }
+        const data = await fetchWithCache(
+          userId || "anon",
+          "plans:current",
+          async () => {
+            const res = await fetchWithRetry(
+              `${API_BASE_URL}/api/v1/plans/current`,
+              { headers: { Authorization: `Bearer ${session.access_token}` } },
+              { onSlowRequest: () => setWakingServer(true) }
+            );
+            if (!res.ok) {
+              throw new Error(
+                `Unable to load your nutrition plan right now (HTTP ${res.status}).`
+              );
+            }
+            return (await res.json()) as Record<string, unknown>;
+          }
         );
-        if (!res.ok) {
-          setLoadError(`Unable to load your nutrition plan right now (HTTP ${res.status}).`);
-          return;
+        setLoadError(null);
+        applyNutritionData(data);
+      } catch (err) {
+        if (!cached) {
+          setLoadError(
+            err instanceof Error
+              ? err.message
+              : "Unable to reach the server to load your nutrition plan."
+          );
         }
-        {
-          setLoadError(null);
-          const data = await res.json();
-          if (data.entitlement) {
-            const isPro = data.entitlement.tier === "pro";
-            setEntitlement({
-              tier: data.entitlement.tier,
-              canRegeneratePlan: Boolean(
-                data.entitlement.can_regenerate_plans ?? isPro
-              ),
-              isBackendEnforced: true,
-              statusNote: isPro
-                ? "Pro subscription active — meal plan regeneration is unlocked."
-                : "Want a fresh meal plan anytime? Upgrade to FormAtlas Pro (₹99/mo or ₹999/yr).",
-            });
-          }
-          const np = data.nutrition_plan;
-          if (np) {
-            const meals = (np.meals ?? []) as {
-              name: string;
-              timing: string;
-              items: { food_id: string; grams: number }[];
-            }[];
-            setUserPlan({
-              isSampleDemo: false,
-              planName: np.plan_name,
-              planStatus: "active",
-              planDateIso: String(np.created_at ?? "2026-12-19").slice(0, 10),
-              dietaryPreference: (np.dietary_preference as DietaryPreference) || "omnivore",
-              restrictions: (np.restrictions ?? []) as DietaryRestriction[],
-              locationLabel: "India (Estimated Avg)",
-              dailyCalorieTargetKcal: np.daily_calorie_target,
-              dailyProteinTargetG: Number(np.daily_protein_target),
-              dailyBudgetInr: Number(np.daily_budget_inr),
-              meals: meals.map((m, idx) => ({
-                id: `meal-${idx}`,
-                name: m.name,
-                timing: m.timing,
-                items: m.items
-                  .filter((it) => FOOD_DATABASE.some((f) => f.id === it.food_id))
-                  .map((it) => ({
-                    foodId: it.food_id,
-                    grams: it.grams,
-                    portionLabel: `${it.grams}g`,
-                  })),
-              })),
-            });
-          }
-        }
-      } catch {
-        setLoadError("Unable to reach the server to load your nutrition plan.");
       } finally {
         setWakingServer(false);
         setAuthLoading(false);

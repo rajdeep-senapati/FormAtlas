@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { fetchWithRetry } from "@/lib/api/fetchWithRetry";
+import { invalidateUserCache } from "@/lib/cache/clientCache";
 
 const API_BASE_URL =
   process.env.NEXT_PUBLIC_COMPANION_API_URL ?? "http://localhost:8000";
@@ -520,6 +521,9 @@ export function OnboardingWizard() {
       }
 
       const generated = data as GeneratedResult;
+      if (session.user?.id) {
+        invalidateUserCache(session.user.id, "plans:");
+      }
       // Save successful POST result so any retry only calls GET /api/v1/plans/current
       setPendingVerificationData(generated);
       await verifyPersistedPlans(session.access_token, generated);

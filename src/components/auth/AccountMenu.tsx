@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
+import { clearAllClientCache } from "@/lib/cache/clientCache";
 
 const API_BASE_URL =
   process.env.NEXT_PUBLIC_COMPANION_API_URL ?? "http://localhost:8000";
@@ -64,6 +65,7 @@ export function AccountMenu() {
       if (session?.access_token) {
         void loadTier(session.access_token);
       } else {
+        clearAllClientCache();
         setTier("free");
       }
       setLoaded(true);
@@ -80,6 +82,7 @@ export function AccountMenu() {
     const supabase = createClient();
     if (!supabase) return;
     await supabase.auth.signOut();
+    clearAllClientCache();
     setDisplayName(null);
     setTier("free");
     router.push("/login");

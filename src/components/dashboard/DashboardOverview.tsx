@@ -3,6 +3,8 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
+import { fetchWithRetry } from "@/lib/api/fetchWithRetry";
+import { fetchWithCache, getCachedEntry } from "@/lib/cache/clientCache";
 import { GlowingSlider } from "@/components/ui/GlowingSlider";
 import {
   todaysWorkout as demoWorkout,
@@ -44,60 +46,67 @@ export function DashboardOverview() {
       }
       setIsSignedIn(true);
 
-      const { data: profileRow } = await supabase
-        .from("profiles")
-        .select("display_name")
-        .eq("user_id", user.id)
-        .maybeSingle();
-
-      const profileName =
-        typeof profileRow?.display_name === "string"
-          ? profileRow.display_name.trim()
-          : "";
-      const metaFullName =
-        typeof user.user_metadata?.full_name === "string"
-          ? user.user_metadata.full_name.trim()
-          : "";
-      const metaName =
-        typeof user.user_metadata?.name === "string"
-          ? user.user_metadata.name.trim()
-          : "";
-
-      setUserName(profileName || metaFullName || metaName || "Member");
-
-      const {
-        data: { session },
-      } = await supabase.auth.getSession();
-      if (!session?.access_token) {
-        setPlanLoading(false);
-        return;
+      const cachedName = getCachedEntry<string>(
+        user.id,
+        "profile:displayName",
+        10 * 60 * 1000
+      );
+      if (cachedName) {
+        setUserName(cachedName.data);
       }
 
-      try {
-        const res = await fetch(`${API_BASE_URL}/api/v1/plans/current`, {
-          headers: { Authorization: `Bearer ${session.access_token}` },
-        });
-        if (!res.ok) return;
-        const data = await res.json();
-        const wp = data.workout_plan;
-        const np = data.nutrition_plan;
-        const exRows = (data.workout_exercises ?? []) as {
+      const displayNamePromise =
+        cachedName && !cachedName.isStale
+          ? Promise.resolve(cachedName.data)
+          : fetchWithCache(
+              user.id,
+              "profile:displayName",
+              async () => {
+                const { data: profileRow } = await supabase
+                  .from("profiles")
+                  .select("display_name")
+                  .eq("user_id", user.id)
+                  .maybeSingle();
+
+                const profileName =
+                  typeof profileRow?.display_name === "string"
+                    ? profileRow.display_name.trim()
+                    : "";
+                const metaFullName =
+                  typeof user.user_metadata?.full_name === "string"
+                    ? user.user_metadata.full_name.trim()
+                    : "";
+                const metaName =
+                  typeof user.user_metadata?.name === "string"
+                    ? user.user_metadata.name.trim()
+                    : "";
+                return profileName || metaFullName || metaName || "Member";
+              },
+              { staleTimeMs: 10 * 60 * 1000 }
+            );
+
+      const buildSnapshot = (data: {
+        workout_plan?: { name?: string; session_duration_min?: number } | null;
+        nutrition_plan?: {
+          daily_calorie_target?: number;
+          daily_protein_target?: number;
+          meals?: { total_calories_kcal?: number; total_protein_g?: number }[];
+        } | null;
+        workout_exercises?: {
           day_label: string;
           exercise_name?: string;
           exercise_id: string;
           sets: number;
           rep_range: string;
         }[];
-
-        if (!wp && !np) {
-          setSnapshot({ hasPlan: false });
-          return;
-        }
-
+      }): LivePlanSnapshot => {
+        const wp = data.workout_plan;
+        const np = data.nutrition_plan;
+        const exRows = data.workout_exercises ?? [];
+        if (!wp && !np) return { hasPlan: false };
         const firstDay = exRows[0]?.day_label;
         const todaysRows = exRows.filter((e) => e.day_label === firstDay);
-
-        setSnapshot({
+        return {
           hasPlan: true,
           workoutName: wp?.name,
           durationLabel: wp ? `${wp.session_duration_min} min` : undefined,
@@ -108,18 +117,55 @@ export function DashboardOverview() {
           calorieTarget: np?.daily_calorie_target,
           proteinTarget: np ? Number(np.daily_protein_target) : undefined,
           plannedCalories: np?.meals?.reduce(
-            (sum: number, m: { total_calories_kcal?: number }) =>
-              sum + (m.total_calories_kcal ?? 0),
+            (sum, m) => sum + (m.total_calories_kcal ?? 0),
             0
           ),
           plannedProtein: np?.meals?.reduce(
-            (sum: number, m: { total_protein_g?: number }) =>
-              sum + (m.total_protein_g ?? 0),
+            (sum, m) => sum + (m.total_protein_g ?? 0),
             0
           ),
-        });
+        };
+      };
+
+      const cachedPlans = getCachedEntry<Parameters<typeof buildSnapshot>[0]>(
+        user.id,
+        "plans:current"
+      );
+      if (cachedPlans) {
+        setSnapshot(buildSnapshot(cachedPlans.data));
+        setPlanLoading(false);
+      }
+
+      displayNamePromise.then((name) => setUserName(name)).catch(() => undefined);
+
+      const {
+        data: { session },
+      } = await supabase.auth.getSession();
+      if (!session?.access_token) {
+        setPlanLoading(false);
+        return;
+      }
+
+      if (cachedPlans && !cachedPlans.isStale) {
+        return;
+      }
+
+      try {
+        const data = await fetchWithCache(
+          user.id,
+          "plans:current",
+          async () => {
+            const res = await fetchWithRetry(
+              `${API_BASE_URL}/api/v1/plans/current`,
+              { headers: { Authorization: `Bearer ${session.access_token}` } }
+            );
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            return res.json();
+          }
+        );
+        setSnapshot(buildSnapshot(data as Parameters<typeof buildSnapshot>[0]));
       } catch {
-        // Keep honest empty state on network issue
+        // Keep cached snapshot or honest empty state on network issue
       } finally {
         setPlanLoading(false);
       }

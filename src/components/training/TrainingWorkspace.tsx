@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
 import { fetchWithRetry } from "@/lib/api/fetchWithRetry";
+import { fetchWithCache, getCachedEntry } from "@/lib/cache/clientCache";
 import {
   DEFAULT_DEMO_TRAINING_CONFIG,
   GOAL_LABELS,
@@ -73,152 +74,190 @@ export function TrainingWorkspace() {
         setAuthLoading(false);
         return;
       }
+      const userId = session.user?.id ?? "";
       setIsAuthenticated(true);
-      try {
-        const res = await fetchWithRetry(
-          `${API_BASE_URL}/api/v1/plans/current`,
-          { headers: { Authorization: `Bearer ${session.access_token}` } },
-          { onSlowRequest: () => setWakingServer(true) }
-        );
-        if (!res.ok) {
-          setLoadError(`Unable to load your training plan right now (HTTP ${res.status}).`);
-          return;
-        }
-        {
-          setLoadError(null);
-          const data = await res.json();
-          if (data.entitlement) {
-            setEntitlement({
-              tier: data.entitlement.tier,
-              canGenerateNewPlan: Boolean(data.entitlement.can_regenerate_plans),
-              isBackendEnforced: true,
-              statusNote:
-                data.entitlement.tier === "pro"
-                  ? "Pro subscription active — plan regeneration is unlocked."
-                  : "New plan generation is a Pro feature managed through onboarding/profile and enforced by the backend.",
-            });
-          }
-          if (data.workout_plan) {
-            const wp = data.workout_plan;
-            const exRows = (data.workout_exercises ?? []) as {
-              day_label: string;
-              workout_name: string;
-              exercise_id: string;
-              exercise_name?: string;
-              movement_pattern?: string;
-              primary_muscles?: string[];
-              secondary_muscles?: string[];
-              equipment?: string[];
-              difficulty?: string;
-              instructions?: string[];
-              form_cues?: string[];
-              exercise_order: number;
-              sets: number;
-              rep_range: string;
-              rest_seconds: number;
-              selection_reason: string;
-            }[];
-            const overrides: Record<string, Exercise> = {};
-            for (const row of exRows) {
-              const existing = getExerciseById(row.exercise_id);
-              if (existing) {
-                overrides[row.exercise_id] = existing;
-              } else if (row.exercise_name) {
-                overrides[row.exercise_id] = {
-                  id: row.exercise_id,
-                  name: row.exercise_name,
-                  primaryMuscles: (row.primary_muscles ?? ["chest"]) as MuscleId[],
-                  secondaryMuscles: (row.secondary_muscles ?? []) as MuscleId[],
-                  movementPattern: (row.movement_pattern ?? "horizontal-push") as MovementPattern,
-                  equipment: (row.equipment ?? ["bodyweight"]) as EquipmentType[],
-                  difficulty: (row.difficulty ?? "beginner") as DifficultyLevel,
-                  instructions: row.instructions ?? [],
-                  formCues: row.form_cues ?? [],
-                  commonMistakes: [],
-                  safetyConsiderations: "Maintain controlled tempo and neutral posture.",
-                  easierVariation: "Reduce range of motion or tempo",
-                  harderVariation: "Add controlled pause or extra set",
-                  substitutions: [],
-                  estimatedMinutesPerSet: 2,
-                  isCompound: true,
-                  jointStressTags: [],
-                };
-              }
-            }
-            setExerciseOverrides(overrides);
 
-            const scheduleSlots = (wp.schedule ?? []) as {
+      const applyPlanData = (data: Record<string, unknown>) => {
+        if (data.entitlement && typeof data.entitlement === "object") {
+          const ent = data.entitlement as {
+            tier: "free" | "pro";
+            can_regenerate_plans?: boolean;
+          };
+          setEntitlement({
+            tier: ent.tier,
+            canGenerateNewPlan: Boolean(ent.can_regenerate_plans),
+            isBackendEnforced: true,
+            statusNote:
+              ent.tier === "pro"
+                ? "Pro subscription active — plan regeneration is unlocked."
+                : "New plan generation is a Pro feature managed through onboarding/profile and enforced by the backend.",
+          });
+        }
+        if (data.workout_plan) {
+          const wp = data.workout_plan as {
+            id: string;
+            name: string;
+            split: string;
+            weekly_frequency: number;
+            goal: string;
+            session_duration_min: number;
+            schedule?: {
               day_name: string;
               is_training_day: boolean;
               label: string;
               focus: string;
             }[];
-            const workoutsMap = new Map<string, GeneratedWorkout>();
-            scheduleSlots.forEach((slot, idx) => {
-              if (!slot.is_training_day) return;
-              const dayExercises = exRows
-                .filter((e) => e.day_label === slot.day_name)
-                .map((e) => ({
-                  exerciseId: e.exercise_id,
-                  order: e.exercise_order,
-                  sets: e.sets,
-                  repRange: e.rep_range,
-                  restSeconds: e.rest_seconds,
-                  estimatedMinutes: Math.max(4, e.sets * 2),
-                  selectionReason: e.selection_reason,
-                  validSubstitutions: [],
-                }));
-              const targetMuscles = Array.from(
-                new Set(
-                  dayExercises.flatMap(
-                    (de) =>
-                      (overrides[de.exerciseId] ?? getExerciseById(de.exerciseId))
-                        ?.primaryMuscles ?? []
-                  )
-                )
-              ) as MuscleId[];
-              workoutsMap.set(slot.day_name, {
-                id: `user-${slot.day_name.toLowerCase()}`,
-                dayIndex: idx,
-                dayLabel: slot.day_name,
-                name: slot.label,
-                focus: slot.focus,
-                targetMuscles,
-                estimatedDurationMin: wp.session_duration_min ?? 45,
-                requiredEquipment: ["bodyweight"],
-                exercises: dayExercises,
-              });
-            });
-
-            setUserProgramme({
-              id: wp.id,
-              name: wp.name,
-              split: (wp.split as TrainingSplit) || "full-body",
-              splitLabel:
-                wp.split === "upper-lower" ? "Upper / Lower" : "Full Body",
-              weeklyFrequency: wp.weekly_frequency,
-              goal: (wp.goal as FitnessGoal) || "hypertrophy",
-              experienceLevel: "intermediate",
-              sessionDurationMin: wp.session_duration_min,
-              availableEquipment: ["bodyweight"],
-              recoveryConstraint: "none",
-              schedule: scheduleSlots.map((s, idx) => ({
-                dayIndex: idx,
-                dayName: s.day_name,
-                isTrainingDay: s.is_training_day,
-                workoutId: s.is_training_day
-                  ? `user-${s.day_name.toLowerCase()}`
-                  : null,
-                label: s.label,
-                focus: s.focus,
-              })),
-              workouts: Array.from(workoutsMap.values()),
-              generationNotes: [],
-            });
+          };
+          const exRows = (data.workout_exercises ?? []) as {
+            day_label: string;
+            workout_name: string;
+            exercise_id: string;
+            exercise_name?: string;
+            movement_pattern?: string;
+            primary_muscles?: string[];
+            secondary_muscles?: string[];
+            equipment?: string[];
+            difficulty?: string;
+            instructions?: string[];
+            form_cues?: string[];
+            exercise_order: number;
+            sets: number;
+            rep_range: string;
+            rest_seconds: number;
+            selection_reason: string;
+          }[];
+          const overrides: Record<string, Exercise> = {};
+          for (const row of exRows) {
+            const existing = getExerciseById(row.exercise_id);
+            if (existing) {
+              overrides[row.exercise_id] = existing;
+            } else if (row.exercise_name) {
+              overrides[row.exercise_id] = {
+                id: row.exercise_id,
+                name: row.exercise_name,
+                primaryMuscles: (row.primary_muscles ?? ["chest"]) as MuscleId[],
+                secondaryMuscles: (row.secondary_muscles ?? []) as MuscleId[],
+                movementPattern: (row.movement_pattern ?? "horizontal-push") as MovementPattern,
+                equipment: (row.equipment ?? ["bodyweight"]) as EquipmentType[],
+                difficulty: (row.difficulty ?? "beginner") as DifficultyLevel,
+                instructions: row.instructions ?? [],
+                formCues: row.form_cues ?? [],
+                commonMistakes: [],
+                safetyConsiderations: "Maintain controlled tempo and neutral posture.",
+                easierVariation: "Reduce range of motion or tempo",
+                harderVariation: "Add controlled pause or extra set",
+                substitutions: [],
+                estimatedMinutesPerSet: 2,
+                isCompound: true,
+                jointStressTags: [],
+              };
+            }
           }
+          setExerciseOverrides(overrides);
+
+          const scheduleSlots = wp.schedule ?? [];
+          const workoutsMap = new Map<string, GeneratedWorkout>();
+          scheduleSlots.forEach((slot, idx) => {
+            if (!slot.is_training_day) return;
+            const dayExercises = exRows
+              .filter((e) => e.day_label === slot.day_name)
+              .map((e) => ({
+                exerciseId: e.exercise_id,
+                order: e.exercise_order,
+                sets: e.sets,
+                repRange: e.rep_range,
+                restSeconds: e.rest_seconds,
+                estimatedMinutes: Math.max(4, e.sets * 2),
+                selectionReason: e.selection_reason,
+                validSubstitutions: [],
+              }));
+            const targetMuscles = Array.from(
+              new Set(
+                dayExercises.flatMap(
+                  (de) =>
+                    (overrides[de.exerciseId] ?? getExerciseById(de.exerciseId))
+                      ?.primaryMuscles ?? []
+                )
+              )
+            ) as MuscleId[];
+            workoutsMap.set(slot.day_name, {
+              id: `user-${slot.day_name.toLowerCase()}`,
+              dayIndex: idx,
+              dayLabel: slot.day_name,
+              name: slot.label,
+              focus: slot.focus,
+              targetMuscles,
+              estimatedDurationMin: wp.session_duration_min ?? 45,
+              requiredEquipment: ["bodyweight"],
+              exercises: dayExercises,
+            });
+          });
+
+          setUserProgramme({
+            id: wp.id,
+            name: wp.name,
+            split: (wp.split as TrainingSplit) || "full-body",
+            splitLabel:
+              wp.split === "upper-lower" ? "Upper / Lower" : "Full Body",
+            weeklyFrequency: wp.weekly_frequency,
+            goal: (wp.goal as FitnessGoal) || "hypertrophy",
+            experienceLevel: "intermediate",
+            sessionDurationMin: wp.session_duration_min,
+            availableEquipment: ["bodyweight"],
+            recoveryConstraint: "none",
+            schedule: scheduleSlots.map((s, idx) => ({
+              dayIndex: idx,
+              dayName: s.day_name,
+              isTrainingDay: s.is_training_day,
+              workoutId: s.is_training_day
+                ? `user-${s.day_name.toLowerCase()}`
+                : null,
+              label: s.label,
+              focus: s.focus,
+            })),
+            workouts: Array.from(workoutsMap.values()),
+            generationNotes: [],
+          });
         }
-      } catch {
-        setLoadError("Unable to reach the server to load your training plan.");
+      };
+
+      const cached = userId
+        ? getCachedEntry<Record<string, unknown>>(userId, "plans:current")
+        : null;
+      if (cached) {
+        applyPlanData(cached.data);
+        setAuthLoading(false);
+        if (!cached.isStale) return;
+      }
+
+      try {
+        const data = await fetchWithCache(
+          userId || "anon",
+          "plans:current",
+          async () => {
+            const res = await fetchWithRetry(
+              `${API_BASE_URL}/api/v1/plans/current`,
+              { headers: { Authorization: `Bearer ${session.access_token}` } },
+              { onSlowRequest: () => setWakingServer(true) }
+            );
+            if (!res.ok) {
+              throw new Error(
+                `Unable to load your training plan right now (HTTP ${res.status}).`
+              );
+            }
+            return (await res.json()) as Record<string, unknown>;
+          }
+        );
+        setLoadError(null);
+        applyPlanData(data);
+      } catch (err) {
+        if (!cached) {
+          setLoadError(
+            err instanceof Error
+              ? err.message
+              : "Unable to reach the server to load your training plan."
+          );
+        }
       } finally {
         setWakingServer(false);
         setAuthLoading(false);
