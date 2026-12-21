@@ -82,9 +82,6 @@ export function WorkoutDetailView({
           <h3 className="text-xs font-mono uppercase tracking-wider text-text-muted">
             Exercises ({workout.exercises.length})
           </h3>
-          <span className="text-[11px] text-text-muted">
-            Video links open YouTube form tutorials until backend media is connected
-          </span>
         </div>
 
         <ol className="space-y-3.5">
@@ -112,11 +109,11 @@ export function WorkoutDetailView({
                       muscleLabel={primaryMuscleLabel}
                     />
                     <div className="min-w-0 space-y-2">
-                      <div className="flex items-center gap-2">
-                        <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bento-sky text-[11px] font-semibold text-white tabular-nums">
+                      <div className="flex items-start gap-2 min-w-0">
+                        <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bento-sky text-[11px] font-semibold text-white tabular-nums">
                           {planned.order}
                         </span>
-                        <h4 className="text-sm sm:text-base font-semibold text-white truncate">
+                        <h4 className="text-sm sm:text-base font-semibold text-white leading-snug break-words">
                           {ex.name}
                         </h4>
                       </div>
@@ -132,31 +129,6 @@ export function WorkoutDetailView({
                         <span className="rounded-lg bg-sky-500/15 border border-sky-400/30 px-2.5 py-1 text-sky-200">
                           {planned.restSeconds}s rest
                         </span>
-                      </div>
-
-                      {/* Target Muscles */}
-                      <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-                        <span className="text-text-muted font-mono">
-                          Muscles:
-                        </span>
-                        {ex.primaryMuscles.map((m) => (
-                          <Link
-                            key={`${ex.id}-p-${m}`}
-                            href={`/anatomy?muscle=${m}`}
-                            className="rounded-lg bg-rose-500/15 border border-rose-400/30 px-2 py-0.5 text-rose-100 hover:bg-rose-500/25 transition-colors"
-                          >
-                            {getMuscleDisplayName(m)}
-                          </Link>
-                        ))}
-                        {ex.secondaryMuscles.map((m) => (
-                          <Link
-                            key={`${ex.id}-s-${m}`}
-                            href={`/anatomy?muscle=${m}`}
-                            className="rounded-lg bg-white/[0.05] border border-white/10 px-2 py-0.5 text-text-secondary hover:text-white transition-colors"
-                          >
-                            {getMuscleDisplayName(m)}
-                          </Link>
-                        ))}
                       </div>
                     </div>
                   </div>

@@ -268,9 +268,15 @@ export function TrainingWorkspace() {
   const programme = isAuthenticated ? userProgramme : demoProgramme;
 
   const [selectedWorkoutId, setSelectedWorkoutId] = useState<string>("");
+  const [todayDayIndex, setTodayDayIndex] = useState<number | null>(null);
   const [inspectedExerciseId, setInspectedExerciseId] = useState<string | null>(
     null
   );
+
+  useEffect(() => {
+    const idx = new Date().getDay();
+    queueMicrotask(() => setTodayDayIndex(idx));
+  }, []);
 
   const selectedWorkout: GeneratedWorkout | null = useMemo(() => {
     if (!programme) return null;
@@ -278,8 +284,34 @@ export function TrainingWorkspace() {
       const match = programme.workouts.find((w) => w.id === selectedWorkoutId);
       if (match) return match;
     }
+    if (todayDayIndex !== null) {
+      const dayNames = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+      const todayName = dayNames[todayDayIndex];
+      const todaySlot = programme.schedule.find(
+        (s) => s.dayName.slice(0, 3).toLowerCase() === todayName.toLowerCase()
+      );
+      if (todaySlot?.isTrainingDay && todaySlot.workoutId) {
+        const todayWorkout = programme.workouts.find(
+          (w) => w.id === todaySlot.workoutId
+        );
+        if (todayWorkout) return todayWorkout;
+      }
+      // Today is a rest day or unmatched: pick the next upcoming training day in the week
+      for (let offset = 1; offset <= 7; offset++) {
+        const nextName = dayNames[(todayDayIndex + offset) % 7];
+        const slot = programme.schedule.find(
+          (s) => s.dayName.slice(0, 3).toLowerCase() === nextName.toLowerCase()
+        );
+        if (slot?.isTrainingDay && slot.workoutId) {
+          const nextWorkout = programme.workouts.find(
+            (w) => w.id === slot.workoutId
+          );
+          if (nextWorkout) return nextWorkout;
+        }
+      }
+    }
     return programme.workouts[0] ?? null;
-  }, [programme, selectedWorkoutId]);
+  }, [programme, selectedWorkoutId, todayDayIndex]);
 
   const inspectedExercise = inspectedExerciseId
     ? exerciseOverrides[inspectedExerciseId] ??
