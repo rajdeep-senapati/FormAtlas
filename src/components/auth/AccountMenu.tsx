@@ -4,15 +4,24 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
-import { clearAllClientCache } from "@/lib/cache/clientCache";
+import {
+  clearAllClientCache,
+  fetchWithCache,
+  getCachedEntry,
+} from "@/lib/cache/clientCache";
 
 const API_BASE_URL =
   process.env.NEXT_PUBLIC_COMPANION_API_URL ?? "http://localhost:8000";
+
+interface AccountMeResponse {
+  entitlement?: { tier?: string };
+}
 
 export function AccountMenu() {
   const router = useRouter();
   const [displayName, setDisplayName] = useState<string | null>(null);
   const [tier, setTier] = useState<"free" | "pro">("free");
+  const [tierResolved, setTierResolved] = useState(false);
   const [loaded, setLoaded] = useState(false);
 
   useEffect(() => {
@@ -34,26 +43,50 @@ export function AccountMenu() {
       return user.email ?? null;
     };
 
-    const loadTier = async (accessToken: string) => {
+    const loadTier = async (userId: string, accessToken: string) => {
+      const cached = userId
+        ? getCachedEntry<AccountMeResponse>(userId, "account:me")
+        : null;
+      if (cached) {
+        const cachedTier = cached.data.entitlement?.tier === "pro" ? "pro" : "free";
+        setTier(cachedTier);
+        setTierResolved(true);
+        document.documentElement.dataset.tier = cachedTier;
+        if (!cached.isStale) return;
+      }
+
       try {
-        const res = await fetch(`${API_BASE_URL}/api/v1/account/me`, {
-          headers: { Authorization: `Bearer ${accessToken}` },
-        });
-        if (!res.ok) return;
-        const data = (await res.json()) as {
-          entitlement?: { tier?: string };
-        };
-        setTier(data.entitlement?.tier === "pro" ? "pro" : "free");
+        const data = await fetchWithCache(
+          userId || "anon",
+          "account:me",
+          async () => {
+            const res = await fetch(`${API_BASE_URL}/api/v1/account/me`, {
+              headers: { Authorization: `Bearer ${accessToken}` },
+            });
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            return (await res.json()) as AccountMeResponse;
+          }
+        );
+        const resolvedTier = data.entitlement?.tier === "pro" ? "pro" : "free";
+        setTier(resolvedTier);
+        setTierResolved(true);
+        document.documentElement.dataset.tier = resolvedTier;
       } catch {
-        // Keep default free state silently
+        // Keep current/cached tier silently on transient error
+        if (!cached) {
+          setTierResolved(true);
+        }
       }
     };
 
     supabase.auth.getSession().then(async ({ data: { session } }) => {
       const user = session?.user ?? null;
       setDisplayName(extractName(user));
-      if (session?.access_token) {
-        await loadTier(session.access_token);
+      if (session?.access_token && user) {
+        await loadTier(user.id, session.access_token);
+      } else {
+        setTier("free");
+        setTierResolved(true);
       }
       setLoaded(true);
     });
@@ -61,12 +94,14 @@ export function AccountMenu() {
     const {
       data: { subscription },
     } = supabase.auth.onAuthStateChange((_event, session) => {
-      setDisplayName(extractName(session?.user ?? null));
-      if (session?.access_token) {
-        void loadTier(session.access_token);
+      const user = session?.user ?? null;
+      setDisplayName(extractName(user));
+      if (session?.access_token && user) {
+        void loadTier(user.id, session.access_token);
       } else {
         clearAllClientCache();
         setTier("free");
+        setTierResolved(true);
       }
       setLoaded(true);
     });
@@ -75,8 +110,9 @@ export function AccountMenu() {
   }, []);
 
   useEffect(() => {
+    if (!tierResolved) return;
     document.documentElement.dataset.tier = tier;
-  }, [tier]);
+  }, [tier, tierResolved]);
 
   const handleSignOut = async () => {
     const supabase = createClient();
@@ -85,6 +121,8 @@ export function AccountMenu() {
     clearAllClientCache();
     setDisplayName(null);
     setTier("free");
+    setTierResolved(true);
+    document.documentElement.dataset.tier = "free";
     router.push("/login");
     router.refresh();
   };
